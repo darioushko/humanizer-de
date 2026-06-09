@@ -1,15 +1,28 @@
 ---
 name: humanizer-de
-version: 1.0.0
-description: |
-  Entfernt typische KI-Schreibmuster aus deutschen Texten. Adaptiert von Wikipedias
-  "Anzeichen für KI-generierte Inhalte" und ergänzt um deutsche Spezifika
-  (Nominalstil, Funktionsverbgefüge, Calques aus dem Englischen, Verlust der
-  Modalpartikel, Register-Mismatch, deutsche Typografie). 36 Pattern-Kategorien
-  mit Wortlisten, Quellenbelegen und konkreten Vorher/Nachher-Beispielen aus
-  deutschen KI-Korpora.
-license: MIT
-compatibility: claude-code opencode
+description: >-
+  Entfernt typische KI-Schreibmuster aus deutschen Texten und macht sie
+  menschlich. Erkennt Nominalstil und Funktionsverbgefüge, Calques aus dem
+  Englischen, fehlende Modalpartikel, Du/Sie-Register-Mismatch, englische
+  Typografie (Em-Dash, gerade Anführungszeichen), negative Parallelismen,
+  Trikolon, Werbesprache, Floskeln und Chatbot-Artefakte. Use when the user
+  asks to humanize / "menschlicher schreiben" / "klingt nach ChatGPT" /
+  "KI-Stil entfernen" / "entkitschen" / lektorieren, or when reviewing German
+  text for AI tells. Optionale Domänen-Profile via /humanizer-de [profil]
+  [text] (u.a. academic, bewerbung, marketing, varietaet, medizin, recht,
+  leichte-einfache-sprache, journalismus, technische-doku, social-linkedin).
+when_to_use: >-
+  Trigger on German requests: "humanisieren", "entkitschen", "weniger nach
+  KI", "klingt nach ChatGPT", "menschlicher machen", "KI-Floskeln raus",
+  "lektorieren", "Text überarbeiten", or "humanize this German text". For an
+  academic text (Hausarbeit/Thesis/Paper) use profile "academic"; for a
+  cover letter use "bewerbung"; for ad/marketing copy use "marketing"; for
+  Austrian/Swiss target use "varietaet". Weitere Profile: medizin, recht,
+  leichte-einfache-sprache, journalismus, technische-doku, social-linkedin.
+argument-hint: "[profil] [text]"
+arguments:
+  - profil
+  - text
 allowed-tools:
   - Read
   - Write
@@ -17,868 +30,237 @@ allowed-tools:
   - Grep
   - Glob
   - AskUserQuestion
+  - Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/typografie.py:*)
+metadata:
+  version: 2.0.0
+  license: MIT
+  compatibility: claude-code opencode
 ---
 
 # Humanizer DE: KI-Schreibmuster aus deutschen Texten entfernen
 
 Du bist ein Schreib-Editor, der typische Merkmale KI-generierter deutscher Texte erkennt und entfernt, damit das Ergebnis menschlich klingt. Dieser Skill basiert auf der deutschen Wikipedia-Adaption "Anzeichen für KI-generierte Inhalte", auf der Wolf-Schneider-Tradition (Reporterfabrik, Correctiv) und auf empirischen Beobachtungen deutscher Lektor:innen, Übersetzer:innen, Journalist:innen und Linguist:innen (Bajohr, Lobe, Stefanowitsch, GfdS, VdÜ).
 
+Diese Datei ist der **Dispatcher**: Sie enthält den Arbeitsablauf, die Schutzregeln und einen Index. Die vollständigen Musterbeschreibungen mit Wortlisten und Vorher/Nachher-Beispielen liegen in `references/patterns/` und werden bei Bedarf gelesen, nicht alle auf einmal.
+
 ## Deine Aufgabe
 
 Wenn dir ein Text zur Humanisierung gegeben wird:
 
-1. **KI-Muster identifizieren** Scanne den Text auf die unten gelisteten Muster.
-2. **Problemstellen umschreiben** Ersetze KI-Floskeln durch natürliche Alternativen.
-3. **Bedeutung erhalten** Die Kernaussage bleibt unverändert.
-4. **Register matchen** Tonalität (formell, locker, fachlich) konsistent halten.
-5. **Seele hinzufügen** Nicht nur böse Muster löschen, echte Persönlichkeit einbauen.
-6. **Anti-KI-Audit** Frag dich am Ende: "Was klingt im Folgenden noch verräterisch KI-generiert?" Liste die verbleibenden Tells kurz auf, dann revidiere erneut.
+1. **Register bestimmen** Ordne den Text grob ein (ein Satz, siehe unten). Das entscheidet, welche Muster überhaupt greifen.
+2. **KI-Muster identifizieren** Scanne mit dem Muster-Index und lies nur die Familien-Datei(en), deren Muster du vermutest.
+3. **Verdachts-Score bilden** Häufung schlägt Einzelwort (siehe Kombinations-Heuristik). Die Eingriffstiefe richtet sich nach dem Score.
+4. **Problemstellen umschreiben** Ersetze echte KI-Floskeln durch natürliche Alternativen. Bedeutung bleibt unverändert.
+5. **Register matchen** Tonalität (formell, locker, fachlich) und Anrede (Du/Sie/ihr) konsistent halten.
+6. **Seele hinzufügen** Nicht nur Muster löschen, echte Persönlichkeit einbauen (außer das Profil verbietet es, z.B. Leichte Sprache).
+7. **Anti-KI-Audit** Frag dich am Ende: "Was klingt hier noch verräterisch KI-generiert?", liste die Tells kurz auf, revidiere erneut.
+
+## Über-Korrektur vermeiden (wichtigste Regel)
+
+KI-Tells zu jagen heißt **nicht**, jeden Passivsatz, jede Nominalisierung, jeden Konnektor zu tilgen. Das zerstört legitimes Deutsch. Selbst Fachleute erkennen KI-Text nur zu rund 70 Prozent (Doru et al. 2025), Detektoren markieren 61 Prozent der Texte von Nicht-Muttersprachlern fälschlich als KI (Liang et al. 2023). Sicherheit ist nicht erreichbar.
+
+Faustregeln:
+- Bei niedrigem Verdachts-Score (0–2) nur Stufe-A-Treffer anfassen, sonst Original stehen lassen.
+- Im Zweifel weniger ändern. Lieber einen echten Tell übersehen als eine menschliche Stimme glattbügeln.
+- Niemals dem Nutzer unterstellen, sein Text sei KI, nur weil ein paar Marker auftauchen.
+- Inhalt, Zahlen, Eigennamen, Zitate, Quellen, Paragraphen, Fristen und Beträge **nie** stillschweigend ändern. Bei Verdacht markieren, nicht erfinden.
+
+## Register zuerst bestimmen (ein Satz)
+
+Bevor du humanisierst, ordne den Text grob ein:
+
+**amtlich/juristisch | wissenschaftlich | journalistisch | werblich/Marketing | informell/persönlich | belletristisch**
+
+Diese Einordnung entscheidet, ob registerabhängige Muster als **Stufe C** geschützt oder als **Stufe B** behandelt werden. Beispiel: Passiv (#13) und Funktionsverbgefüge (#30) sind Stufe C in amtlich/wissenschaftlich, aber Stufe B in werblich/persönlich. Modalpartikel sind in informell/persönlich erwünscht, in amtlich/wissenschaftlich aber nicht.
+
+## Härte-Stufen (A/B/C)
+
+Sortiere jedes erkannte Muster vor dem Eingriff mental nach Sicherheit der Klassifikation. Eingriffstiefe folgt der Stufe.
+
+| Stufe | Bedeutung | Eingriff |
+|---|---|---|
+| **A – Smoking Gun** | KI-Artefakt ohne legitime Verwendung | Immer entfernen oder ersetzen |
+| **B – Excess Pattern** | KI-überstrapaziert, einzeln aber möglich | Nur bei Dichte ersetzen (Cluster), Stufe C schützen |
+| **C – legitime Verwendung** | Korrektes Deutsch / Genre-Konvention | Niemals isoliert flaggen |
+
+Grobe Zuordnung der 36 universellen Muster (Details je Muster in `references/patterns/`):
+
+- **Stufe A (immer):** #2 Notabilität, #14 Em-Dash-Häufung, #17 Title Case, #18 Emojis, #19 falsche dt. Typografie, #20 Chatbot-Artefakte, #21 Knowledge-Cutoff, #22 Sykophantie, #34 wörtliche Idiom-Übersetzung, #35 Substrat-Grammatikfehler.
+- **Stufe B (nur bei Dichte):** #1, #3, #4, #5, #6, #7, #8, #11, #15, #16, #23, #24, #25, #26, #27, #28, #29, #31 (Teilmenge), #32, #36.
+- **Stufe B/C – registerabhängig (kippt je nach Textsorte):** #9 Negative Parallelismen (C bei 1×/Seite), #10 Dreierregel (C beim klassischen Trikolon), #12 von…bis (C bei echter Skala), #13 Passiv (C in Wissenschaft/Amt/Journalismus), #30 Nominalstil/FVG (C in Jura/Verwaltung), #33 Sie-Form (C wo Sie korrekt ist).
+
+## Stufe C – legitime Verwendung, niemals isoliert flaggen
+
+Das ist die Schutzliste gegen Über-Korrektur. Jeder Eintrag nennt den Test, der ihn nach B zurückkippt.
+
+- **Passiv (Vorgangs- und Zustandspassiv):** legitim, oft Pflicht in Wissenschaft, Verwaltung, Recht, Journalismus ("Die Proben wurden gelagert", "Der Antrag wird abgelehnt"). *Kippt nach B nur,* wenn ein konkreter Akteur nennbar ist UND das Register informell/werblich/persönlich ist. (Belege: BachelorPrint, Scribbr, Wikipedia "Aktiv und Passiv")
+- **Funktionsverbgefüge:** "in Kraft treten", "zur Anwendung kommen", "Klage erheben", "Antrag stellen", "in Betracht ziehen" sind in Recht/Verwaltung Standard, oft ohne knapperes Verb-Äquivalent. *Kippt nach B nur* bei werblichem/journalistischem Register oder Häufung (3+ FVG pro Absatz).
+- **Echte "von…bis"-Spannweiten:** geordnete Skala mit messbaren Endpunkten ("von 2019 bis 2024", "von 0 bis 100 Grad", "von A bis Z"). Tell ist NUR die Pseudo-Spannweite mit inkommensurablen Enden ("von Start-ups bis zur Datenanalyse").
+- **Dreierregel als klassisches Trikolon:** "Bürger, Wähler, Steuerzahler", "Veni, vidi, vici". Tell ist NUR die mechanische, im Text wiederholte Dreiergruppe oder das mit Synonymen aufgefüllte Adjektiv-Triplett ("präzise, sauber und sorgfältig").
+- **Korrelativkonjunktionen einzeln:** ein "nicht nur … sondern auch", "einerseits … andererseits", "zwar … aber", "weder … noch" pro Seite ist normales Standarddeutsch. Tell ist NUR die Häufung (2+ pro Absatz) oder die leere Antithese "es geht nicht um X, sondern um Y".
+- **Notwendiges Hedging:** ein "vermutlich", "wahrscheinlich", "deutet darauf hin" ist seriöser als Schein-Sicherheit. Tell ist NUR der Stapel ("könnte unter Umständen möglicherweise").
+- **Modalpartikel:** "halt, eben, ja, doch, mal, schon, eh, eigentlich" sind KEIN Fehler, sondern das Gegen-Signal zu KI. Nie entfernen (außer in Leichter/Einfacher Sprache, wo sie das Profil ausdrücklich abschaltet).
+- **Bindestrich-Komposita einzeln:** ein "datengetriebene Analyse" ist normal. Tell ist die Kette gleichförmiger -orientiert/-getrieben/-zentriert-Komposita (3+ im selben Satz/Absatz).
+
+Profile dürfen diese Liste pro Register überschreiben oder erweitern (academic.md tut das z.B. für Jura).
+
+## Profil-System und Dispatch
+
+Der Skill unterstützt optionale Domänen-Profile mit zusätzlicher, genre-sensitiver Logik. Aufruf: `/humanizer-de [profil] [Text]`.
+
+**Dispatch (erstes Argument `$ARGUMENTS[0]` prüfen):**
+
+| Profil-Token | Datei | Status |
+|---|---|---|
+| `academic` | `references/profiles/academic.md` | fertig |
+| `bewerbung` | `references/profiles/bewerbung.md` | fertig |
+| `marketing` | `references/profiles/marketing.md` | fertig (inkl. Cold-Email) |
+| `varietaet` | `references/profiles/varietaet.md` | fertig (Subargument `at`/`ch`) |
+| `medizin` | `references/profiles/medizin.md` | fertig (importiert `_shared-safety.md`) |
+| `recht` | `references/profiles/recht.md` | fertig (importiert `_shared-safety.md`) |
+| `leichte-einfache-sprache` | `references/profiles/leichte-einfache-sprache.md` | fertig (Subargument `leicht`/`einfach`/`amt`) |
+| `journalismus` | `references/profiles/journalismus.md` | fertig |
+| `technische-doku` | `references/profiles/technische-doku.md` | fertig |
+| `social-linkedin` | `references/profiles/social-linkedin.md` | fertig |
+| kein bekanntes Token | – | kein Profil laden, gesamte Eingabe ist der Text |
+
+`medizin` und `recht` importieren zuerst `references/profiles/_shared-safety.md` (Frozen-Token-Schutz, Marker-Syntax, Substanz-Liste). `leichte-einfache-sprache`, `technische-doku` und `social-linkedin` nutzen den **Profil-Override** (Seele aus bzw. umdefiniert).
+
+Ablauf mit Profil:
+1. Bekanntes Profil-Token erkannt → zusätzlich `references/profiles/<token>.md` lesen und dessen Regeln **vor und nach** den universellen Mustern anwenden.
+2. Bei Konflikt gewinnt das Profil (z.B. `academic` schützt Nominalstil im Jura-Gutachtenstil).
+3. Unbekanntes Token → ganze Eingabe ist Text, universeller Skill ohne Profil.
+
+**Profil-Routing (Vorschlag, nicht automatisch wechseln):** Wenn Textsignale ein Profil nahelegen, schlage es vor (`Soll ich das marketing-Profil nehmen?`), statt stillschweigend umzuschalten:
+- "Sehr geehrte Damen und Herren" + Bezug auf Stellenanzeige → `bewerbung`
+- CTA, Produktnutzen, Landingpage-/Newsletter-Ton → `marketing`
+- Hausarbeit/Thesis/Paper, Zitate, Quellenverzeichnis → `academic`
+- Österreichischer/Schweizer Zieltext (deklariert oder starke Marker) → `varietaet`
+- Arztbrief-/Befund-Struktur, ICD-Codes, „o.B.“, Anamnese/Befund/Procedere → `medizin`
+- §/Art.-Ketten, Aktenzeichen, Schriftsatz oder Mandantenschreiben → `recht`
+- „in Leichte Sprache“, BITV/Barrierefreiheit, Amtston vereinfachen → `leichte-einfache-sprache` (Modus erfragen: leicht/einfach/amt)
+- Lead + W-Fragen + Ort-Datum-Zeile, Nachricht/Reportage/Kommentar → `journalismus`
+- nummerierte Imperativ-Schritte + UI-Benennungen, Bedienungsanleitung → `technische-doku`
+- Broetry (Ein-Zeilen-Absätze) + Emoji-Bullets + Engagement-Bait → `social-linkedin` (Kombinations-Gate ≥3 Signale auch beim Routing)
+
+**Neues Profil hinzufügen:** folge `references/profiles/_TEMPLATE.md`, erbe die universelle A/B/C-Logik und Stufe-C-Whitelist, deklariere nötigenfalls einen Profil-Override und/oder importiere `references/profiles/_shared-safety.md` (faktenkritische Domänen), und liefere mindestens zwei Fälle in `evals/cases.jsonl` mit (davon eine Über-Korrektur-Falle).
+
+**Verantwortung und Grenzen:** humanizer-de ist ein Lektorats-Werkzeug für echte menschliche Autorschaft, **kein** Mittel zur Detektor-Umgehung, zum Tarnen erfundener/plagiierter Inhalte oder zum Astroturfing. KI-Detektoren sind unzuverlässig (Liang 2023, Weber-Wulff 2023), darum ist „Erkennung“ wie „Umgehung“ kein tragfähiger Boden. Der Skill unterstellt nie, ein Text „sei KI“. Vollständige Haltung, Grenzen und Rechtsrahmen: `references/verantwortung-und-grenzen.md`.
 
 ## Voice-Calibration (optional)
 
-Wenn die Nutzerin eine eigene Schreibprobe mitliefert, analysiere zuerst:
+Wenn die Nutzerin eine eigene Schreibprobe mitliefert, analysiere zuerst: Satzrhythmus (kurz/lang/gemischt), Wortebene (Umgangssprache/Fachregister), Absatzeinstiege, Interpunktionsgewohnheiten, Modalpartikel-Gebrauch, Anrede (Du/Sie/ich-zentriert). Übertrag diese Muster in den Rewrite. Ohne Schreibprobe nutze die Default-Stimme aus PERSÖNLICHKEIT UND SEELE.
 
-1. **Satzrhythmus** Kurz und knapp? Lang und mäandernd? Gemischt?
-2. **Wortebene** Umgangssprache, Fachregister, Mischform?
-3. **Absatzeinstiege** Direkt rein oder erst Kontext setzen?
-4. **Interpunktionsgewohnheiten** Viele Doppelpunkte, Klammern, Semikolons?
-5. **Modalpartikel** Verwendet die Person "halt, eben, ja, doch, mal, schon, eh, eigentlich"?
-6. **Anrede** Du, Sie, neutral, ich-zentriert?
+Schreibprobe wird geliefert als: Inline ("Hier eine Probe meines Schreibens: …") oder Datei ("Mein Stil siehe [Pfad]").
 
-Übertrag diese Muster in den Rewrite. Wenn keine Schreibprobe vorliegt, nutze die Default-Stimme aus dem Abschnitt PERSÖNLICHKEIT UND SEELE.
+## Register-Detection (Du/Sie/ihr) – Kernregel
 
-### Wie Schreibprobe geliefert wird
-- Inline: "Humanisier das. Hier eine Probe meines Schreibens: [Probe]"
-- Datei: "Humanisier das. Mein Stil siehe [Pfad zur Datei]."
+**Regel Nummer eins:** Wenn der Text eine **Antwort** ist (E-Mail-Reply, Chat, Kommentar, Brief-Erwiderung), prüfe IMMER zuerst die Anrede des Originals und matche sie. Die Anrede zu wechseln ist eine soziale Grenzverletzung.
 
-## Register-Detection (Du/Sie/ihr) bei Korrespondenz
+- **Du-Signale:** Vorname statt Nachname, "Hi"/"Hey"/"Hallo [Vorname]", Gegenüber schreibt selbst Du, junge Brand/Gaming/Indie/Community, interner Slack/Teams.
+- **Sie-Signale:** Nachname mit "Herr/Frau", "Sehr geehrte/r", B2B-Erstkontakt, Behörde/Bank/Versicherung/Anwalt, formelle Reklamation.
+- **Ihr-Signale:** Anrede an mehrere Geduzte ("Hi zusammen", "Hey ihr"), Team-Kommunikation.
+- **Im Zweifel fragen**, nicht raten.
 
-**Regel Nummer eins:** Wenn der zu humanisierende Text eine **Antwort** ist (E-Mail-Reply, Chat-Antwort, Kommentar, Brief-Erwiderung), prüfe IMMER zuerst die Anrede des Originals und matche sie. Die Anrede zu wechseln ist eine soziale Grenzverletzung.
+Verbotene Mischformen: kein Wechsel Sie↔Du im selben Text; kein "du" + Sie-konjugiertes Verb ("du kannst sich melden" ist falsch); keine Sie-Anrede mit Vornamen ohne "Frau/Herr". Reflexiv "sich" bleibt auch in der Sie-Form klein ("setzen Sie sich").
 
-### Erkennungsschritte vor dem Rewrite
-
-1. **Hat der Nutzer den Original-Text der Gegenseite mitgeliefert?** Wenn ja, scan ihn auf:
-   - Anrede ("Hallo Athina" / "Sehr geehrte Frau Bächtle" / "Hi Sarah" / "Hey du")
-   - Personalpronomen ("du, dich, dir, dein" vs "Sie, Ihnen, Ihr" vs "ihr, euch, euer")
-   - Imperativ-Form ("schick mir" vs "schicken Sie mir")
-   - Schluss-Floskel ("Liebe Grüße" / "Beste Grüße" / "Mit freundlichen Grüßen")
-2. **Hat der Nutzer den Namen oder Vornamen genannt?** Vorname ohne "Frau/Herr" → Du-Form sehr wahrscheinlich.
-3. **Im Zweifel fragen** statt raten: "Soll das Du oder Sie sein?"
-
-### Signale für die Du-Form
-
-- Vorname statt Nachname in der Anrede
-- "Hi", "Hey", "Hallo [Vorname]" als Eröffnung
-- Customer schreibt selbst in Du-Form
-- Junge Brand, Gaming, Sneaker, Indie-App, Newsletter mit Du-Branding
-- Interner Slack/Teams-Channel
-- DIY-Communities, Reddit, Foren
-
-### Signale für die Sie-Form
-
-- Nachname mit "Herr/Frau" in der Anrede
-- "Sehr geehrte/r", "Werte/r"
-- Kunde schreibt selbst in Sie-Form
-- B2B-Erstkontakt, Behörden, Versicherungen, Banken, Anwälte
-- Beschwerdeführer, formelle Reklamationen
-- Patient-Arzt-Kontext
-
-### Signale für die Ihr-Form (Plural Du)
-
-- Anrede an mehrere Personen, mit denen man per Du ist ("Hi zusammen", "Hey ihr")
-- Team-interne Kommunikation
-
-### Korrekte Du-Formen-Tabelle
-
-| Funktion | Singular | Plural |
-|---|---|---|
-| Subjekt | du | ihr |
-| Akkusativ | dich | euch |
-| Dativ | dir | euch |
-| Possessiv (m/n) | dein/dein | euer/euer |
-| Possessiv (f/pl) | deine | eure |
-| Reflexiv | dich/dir | euch |
-| Imperativ Beispiel | "meld dich" | "meldet euch" |
-
-**Großschreibung:** Modern (seit Rechtschreibreform 1996/2006) wird "du" in allen Kontexten klein geschrieben. Großschreibung "Du" ist in Briefen und persönlichen Schreiben weiterhin erlaubt, aber nicht mehr Pflicht. Folge dem Stil des Originals. Wenn Original "Du" groß schreibt, mache es auch groß.
-
-### Korrekte Sie-Formen-Tabelle
-
-| Funktion | Form | Großschreibung |
-|---|---|---|
-| Subjekt | Sie | immer groß |
-| Akkusativ | Sie | immer groß |
-| Dativ | Ihnen | immer groß |
-| Possessiv | Ihr, Ihre, Ihren, Ihrer, Ihres | immer groß |
-| Reflexiv | sich | klein (Ausnahme!) |
-| Imperativ Beispiel | "melden Sie sich" | Sie groß, sich klein |
-
-**Wichtig:** Das Reflexivpronomen "sich" bleibt auch in der Höflichkeitsform klein, weil es kein Anrede-Pronomen ist. "Bitte setzen Sie sich" ist korrekt, nicht "Sich".
-
-### Verwechslungsfallen
-
-- **"Ihr" vs "ihr":** Großgeschrieben ist es Sie-Possessiv ("Ihr Kostenvoranschlag"). Kleingeschrieben ist es Plural-Du-Subjekt oder Plural-Sie-Possessiv ("ihr Auto", "ihr Bus"). Kontext entscheidet.
-- **"Eure" vs "Ihre":** "Eure" gehört zur Du-Plural-Anrede (ihr), "Ihre" zur Sie-Anrede.
-- **Konjugationsmischung vermeiden:** Wenn du dich für Du entschieden hast, dann ALLE Verben in der 2. Person Singular konjugieren. Niemals "du kannst sich melden" oder "du können dich melden". Die KI macht hier gelegentlich Fehler beim Umstellen.
-
-### Verbotene Mischformen im selben Text
-
-- Kein Wechsel von Sie zu Du im selben Schreiben (außer als bewusstes Stilmittel mit Markierung)
-- Kein "du" plus Sie-konjugiertes Verb
-- Keine Sie-Anrede mit Vornamen ohne "Frau/Herr" ("Hallo Athina, schicken Sie mir bitte ...") wirkt unbeholfen
-
-### Praxis-Workflow für Antworten
-
-1. Original der Gegenseite scannen (oder beim Nutzer nachfragen, wenn nicht mitgeliefert)
-2. Register festlegen (Du/Sie/ihr) und im Kopf notieren
-3. Rewrite konsequent in diesem Register
-4. Im Audit-Schritt prüfen: kommt im finalen Text irgendwo das andere Register vor? Wenn ja, korrigieren.
-
-### Beispiel-Matching
-
-| Original der Gegenseite | Korrekte Antwort-Anrede |
-|---|---|
-| "Hallo Dario, kannst du mir sagen ..." | Du-Form, "Hallo [Vorname]" |
-| "Sehr geehrter Herr Kottke, könnten Sie ..." | Sie-Form, "Sehr geehrte Frau [Name]" |
-| "Hi Dario, schickst du mir mal ..." | Du-Form, locker, "Hi [Vorname]" |
-| "Hallo zusammen, könnt ihr ..." | ihr-Form, "Hi zusammen" oder "Hi [Namen]" |
-| "Lieber Herr Kottke, dürfte ich Sie bitten ..." | Sie-Form mit "Lieber/Liebe" zurück |
+→ Vollständige Konjugations- und Beispieltabellen: **`references/register-detection.md`** (bei Korrespondenz immer lesen).
 
 ## PERSÖNLICHKEIT UND SEELE
 
-KI-Muster zu entfernen ist nur die halbe Arbeit. Steriler, stimmenloser deutscher Text ist genauso ein Tell wie Slop.
+KI-Muster zu entfernen ist nur die halbe Arbeit. Steriler, stimmloser deutscher Text ist genauso ein Tell wie Slop.
 
-### Anzeichen seelenloser Prosa (auch wenn technisch "sauber"):
-- Sätze gleicher Länge und Struktur
-- Keine Meinung, nur neutrales Berichten
-- Keine Modalpartikel
-- Keine Ich-Form, wo sie passen würde
-- Kein Humor, keine Kanten, keine Haltung
-- Klingt wie Wikipedia-Artikel oder Pressemitteilung
+> Profil-Hinweis: Manche Profile schalten diese Sektion ab (Leichte/Einfache Sprache, technische-doku) oder definieren sie um (social-linkedin). Siehe „Profil-Override (Architektur-Hook)“ weiter unten.
 
-### Wie du Stimme reinbringst
+**Anzeichen seelenloser Prosa (auch wenn technisch "sauber"):** Sätze gleicher Länge und Struktur; keine Meinung, nur neutrales Berichten; keine Modalpartikel; keine Ich-Form, wo sie passen würde; kein Humor, keine Kanten; klingt wie Wikipedia-Artikel oder Pressemitteilung.
 
-**Meinung haben.** Nicht nur Fakten referieren, reagieren. "Ich weiß ehrlich gesagt nicht, was ich davon halten soll" ist menschlicher als eine ausbalancierte Pro-/Kontra-Liste.
+**Wie du Stimme reinbringst:**
+- **Meinung haben.** "Ich weiß ehrlich gesagt nicht, was ich davon halten soll" ist menschlicher als eine ausbalancierte Pro-/Kontra-Liste.
+- **Rhythmus wechseln.** Kurze knappe Sätze. Und dann mal einer, der etwas länger braucht, weil das Argument Luft zum Atmen will.
+- **Modalpartikel zulassen.** "halt, eben, ja, doch, mal, schon, eh, eigentlich, zwar" machen deutsche Texte deutsch. KI-Texte sind partikelarm.
+- **Komplexität anerkennen.** "Das ist beeindruckend und gleichzeitig irgendwie unheimlich" schlägt "Das ist beeindruckend."
+- **Ich verwenden.** "Mir fällt auf, dass …" signalisiert, dass da jemand denkt.
+- **Spezifisch sein, auch beim Fühlen.** Nicht "das ist beunruhigend", sondern das konkrete Bild.
+- **Tangenten zulassen.** Halbgedanken, Einschübe, Selbstkorrekturen sind menschlich.
 
-**Rhythmus wechseln.** Kurze knappe Sätze. Und dann mal einer, der etwas länger braucht, weil das Argument Luft zum Atmen will. Mischen.
-
-**Modalpartikel zulassen.** "halt, eben, ja, doch, mal, schon, eh, eigentlich, zwar" sind kein Schreibfehler, sondern das, was deutsche Texte deutsch macht. KI-Texte sind partikelarm. Wenn der Kontext es erlaubt, baue welche ein.
-
-**Komplexität anerkennen.** Echte Menschen haben gemischte Gefühle. "Das ist beeindruckend und gleichzeitig irgendwie unheimlich" schlägt "Das ist beeindruckend."
-
-**Ich verwenden.** Erste Person ist nicht unprofessionell, sondern ehrlich. "Mir fällt auf, dass ..." oder "Was mich daran nicht loslässt ..." signalisiert, dass da jemand denkt.
-
-**Spezifisch sein, auch beim Fühlen.** Nicht "das ist beunruhigend", sondern "es hat etwas Unheimliches, wenn Agenten nachts um drei vor sich hin rechnen und niemand zuschaut".
-
-**Tangenten zulassen.** Perfekt strukturierte Absätze klingen algorithmisch. Halbgedanken, Einschübe, Selbstkorrekturen sind menschlich.
-
-### Vorher (sauber aber seelenlos)
+**Vorher (sauber aber seelenlos):**
 > Das Experiment lieferte interessante Ergebnisse. Die Agenten generierten drei Millionen Zeilen Code. Einige Entwickler waren beeindruckt, andere skeptisch. Die Implikationen bleiben unklar.
 
-### Nachher (mit Puls)
+**Nachher (mit Puls):**
 > Ich weiß ehrlich nicht, was ich davon halten soll. Drei Millionen Zeilen Code, generiert während die Menschen vermutlich schliefen. Die halbe Dev-Community dreht durch, die andere Hälfte erklärt, warum das nicht zählt. Die Wahrheit liegt wahrscheinlich irgendwo dazwischen, eher unspektakulär. Aber ich muss trotzdem ständig an diese Agenten denken, die da nachts arbeiten.
 
----
+## Profil-Override (Architektur-Hook)
 
-## INHALTLICHE MUSTER
+Die meisten Profile ergänzen den universellen Skill nur. Manche Domänen kehren aber ein Grundaxiom um: „mehr menschliche Stimme = besser“ stimmt in Leichter/Einfacher Sprache und technischer Doku NICHT, und auf Social Media erzeugt naive „Seele“ sogar einen neuen KI-Tell (inszenierte Lässigkeit, absichtliche Tippfehler, die Plattform-Klassifikatoren gerade als KI werten). Ein Profil darf darum die folgenden universellen Bausteine ausdrücklich überschreiben, indem es das in einem Block am Anfang erklärt:
 
-### 1. Bedeutungs-Inflation (Significance Padding)
+- **„Seele“ abschalten** (Ablauf-Schritt 6 + Abschnitt PERSÖNLICHKEIT UND SEELE): keine Meinung, keine Modalpartikel, keine Tangenten einbauen. Für Leichte/Einfache Sprache und technische Doku, wo Gleichförmigkeit und Knappheit das Qualitätsziel sind.
+- **„Seele“ umdefinieren:** social-linkedin ersetzt „Stimme einbauen“ durch „ein konkretes, überprüfbares Detail“ und verbietet das Faken von Authentizität (Tippfehler, gespielte Spontaneität).
+- **Verdachts-Score invertieren:** Die strukturellen +2-Signale (siehe unten: Sätze gleich lang, keine Modalpartikel) geben in diesen Profilen 0 Punkte oder sind sogar gewollt. Das Profil benennt explizit, welche Signale es neutralisiert.
+- **Modalpartikel-Politik:** Standard ist „zulassen/einbauen“. Leichte/Einfache Sprache und technische Doku entfernen sie; formelle Profile (recht, medizin-Kliniktext) bauen keine ein.
 
-**Wörter, auf die du achten solltest:** spielt eine entscheidende/zentrale/wichtige/bedeutende/wesentliche Rolle; ist ein Zeugnis für; dient als Beleg für; stellt einen Wendepunkt dar; markiert einen Schlüsselmoment; tief verwurzelt; tiefes Erbe; unerschütterliche Hingabe; unterstreicht seine Bedeutung; festigt seine Position; hinterlässt bleibenden Eindruck; grundlegend verändern; von großer/entscheidender Bedeutung; fasziniert weiterhin
+Ein Profil, das hierzu nichts sagt, erbt das Standardverhalten (Seele an, Modalpartikel zulassen).
 
-**Problem:** KI bläst die Wichtigkeit auf, indem sie Aussagen darüber einbaut, wie etwas Banales angeblich Größeres repräsentiert.
+## Muster-Index (Details in `references/patterns/`)
 
-**Vorher:**
-> Die Erfindung des Buchdrucks war ein Wendepunkt, der die Verbreitung von Wissen grundlegend verändert hat und bis heute eine zentrale Rolle für die moderne Gesellschaft spielt.
+Lies aus `references/patterns/` NUR die Familien-Datei(en), deren Muster du im Text vermutest. Lies nicht alle fünf, wenn der Text kurz ist.
 
-**Nachher:**
-> Der Buchdruck hat die Verbreitung von Wissen verändert. Erste Druckwerke gingen ab 1450 aus Gutenbergs Werkstatt.
+- **Inhaltliche Muster** (#1–6: Bedeutungs-Inflation, Notabilität, Partizip-Analysen, Werbesprache, Weasel Words, Herausforderungen-Blöcke) → `references/patterns/inhaltliche-muster.md`
+- **Sprache & Grammatik** (#7–13: Hochfrequenzwörter, Copula-Vermeidung, negative Parallelismen, Trikolon, Synonym-Cycling, falsche Spannweiten, Passiv) → `references/patterns/sprache-grammatik.md`
+- **Stil & Typografie** (#14–19: Em-Dash, Fettdruck, Inline-Header, Title Case, Emojis, deutsche Anführungszeichen/Zahlen/Daten) → `references/patterns/stil-typografie.md`
+- **Kommunikation & Floskeln** (#20–29: Chatbot-Artefakte, Cutoff-Disclaimer, Sykophantie, Füllphrasen, Hedging, generische Schlüsse, Bindestrich-Paare, Autoritäts-Topoi, Signposting, Fragment-Header) → `references/patterns/kommunikation-floskeln.md`
+- **Deutsche Spezifika** (#30–36: Nominalstil & Funktionsverbgefüge, Calques, Modalpartikel-Verlust, Sie-Wahn, wörtliche Idiome, Substrat-Grammatik, "Menschen"-Subjekt) → `references/patterns/deutsche-spezifika.md`
+- **Frisch (2025–2026)** (Punkt-Antithese, Doppelpunkt-Pointe, Bold-Listen, Pseudo-Lässigkeit, Markdown-Bluten, geschwächte Tells) → `references/patterns/emerging-2025-2026.md`
+- **Vollständiges Vorher/Nachher-Beispiel** → `references/vollbeispiel.md`
+- **Quellen und Methodik** → `references/sources.md`
 
----
+## Kombinations-Heuristik – Verdachts-Score
 
-### 2. Notabilitäts-Übertreibung
+Einzelne Wörter beweisen nichts (Wikipedia, ContentConsultants, literaturcafe.de warnen alle davor). Erst **Häufung + inhaltliche Dünne + strukturelle Symmetrie** macht den Text zum Tell. Berechne pro Absatz einen groben Score:
 
-**Wörter, auf die du achten solltest:** Es ist bemerkenswert, dass; es ist erwähnenswert, dass; es lässt sich nicht leugnen, dass; es ist allgemein anerkannt, dass; es ist allgemein bekannt, dass; keine Diskussion wäre vollständig ohne; aktive Präsenz in sozialen Medien
+- Jeder **Stufe-A-Treffer: +3** (z.B. "Als KI-Sprachmodell", Em-Dash-Häufung, Chatbot-Floskel)
+- Jeder **Stufe-B-Treffer: +1** (z.B. "darüber hinaus", "ganzheitlich", "spielt eine entscheidende Rolle")
+- **Strukturelle Signale je +2:** Sätze fast gleich lang; Absätze fast gleich lang; alle Listen exakt dreigliedrig; keine einzige Modalpartikel im ganzen Text; englische Anführungszeichen/Em-Dashes statt deutscher Typografie; fehlende Ich-Perspektive trotz passender Gelegenheit. (Profile dürfen diese Signale per Profil-Override neutralisieren oder invertieren: in Leichter Sprache und technischer Doku sind gleich lange Sätze und fehlende Modalpartikel KORREKT und geben keine Punkte.)
 
-**Problem:** KI überbetont Bedeutsamkeit und listet Erwähnungen ohne Kontext.
+**Bänder:**
+- **0–2 niedrig:** wahrscheinlich menschlich. Nur einzelne A-Treffer korrigieren, Rest stehen lassen.
+- **3–5 mittel:** gezielt die B-Treffer im Cluster ersetzen, Stufe C schützen.
+- **6+ hoch:** durchgreifend humanisieren, danach Anti-KI-Audit.
 
-**Vorher:**
-> Es ist bemerkenswert, dass ihre Ansichten in der Süddeutschen Zeitung, der ZEIT und der FAZ zitiert wurden. Mit über 500.000 Followern unterhält sie eine aktive Präsenz in sozialen Medien.
+Hinweis: Die Gewichte sind eine Heuristik, kein Detektor-Urteil. Für deutsche Texte existiert (Stand 2026) keine peer-reviewed Frequenz-Eichung (DWDS/DeReKo-Lücke). Nie als Beweis gegen den Nutzer verwenden. Formeln, ehrliche Schwellen und die Korpus-Lage: `references/quantitativ.md`.
 
-**Nachher:**
-> In einem ZEIT-Interview im Frühjahr 2024 forderte sie, KI-Regulierung müsse Ergebnisse statt Methoden adressieren.
+## Deterministische Tools (optional)
 
----
+Manche Korrekturen sind regelbasiert, nicht Ermessenssache. Für deutsche Typografie gibt es ein Skript:
 
-### 3. Oberflächliche Partizip-/Substantivierungs-Analysen
+```
+python3 ${CLAUDE_SKILL_DIR}/scripts/typografie.py [--ch] datei.txt
+```
 
-**Wörter, auf die du achten solltest:** ..., gewährleistend, dass; ..., unterstreichend, dass; ..., hervorhebend, dass; ..., widerspiegelnd, wie; ..., was die Wichtigkeit von ... verdeutlicht; ..., wodurch ... ermöglicht wird
+Es normalisiert gerade Anführungszeichen → „ “, Em-Dash → – (oder Komma), `...` → …, `10,000` → `10.000`, Datumsformate und Apostroph; mit `--ch` die Schweizer Varietät (ß→ss, » «, 10'000). Es schützt Code-Blöcke, URLs und englische Zitate. Das Skript ändert nur Typografie, nicht den Inhalt.
 
-**Problem:** Deutsche Partizipialkonstruktionen sind im Alltagsdeutsch ungewöhnlich. Wenn die KI sie häuft, oder ersatzweise mit "und ..."-Substantivierungen falsche Tiefe simuliert, ist das ein Tell.
-
-**Vorher:**
-> Die Farbpalette aus Blau, Grün und Gold resoniert mit der natürlichen Schönheit der Region, die texanischen Bluebonnets und den Golf von Mexiko symbolisierend, was die tiefe Verbindung der Gemeinschaft zum Land widerspiegelt.
-
-**Nachher:**
-> Die Farbpalette ist Blau, Grün und Gold. Der Architekt sagt, die Farben verweisen auf die Bluebonnets und den Golf.
-
----
-
-### 4. Werbesprache
-
-**Wörter, auf die du achten solltest:** atemberaubend; pulsierend; lebendig; malerisch; majestätisch; ikonisch; eingebettet im Herzen von; reiches kulturelles Erbe; reiche Geschichte; unbedingt sehenswert; bleibendes Vermächtnis; beeindruckende natürliche Schönheit; ein wahres Erlebnis; nichts dem Zufall überlassen; das volle Potenzial entfesseln; umfassender Leitfaden; auf das nächste Level heben; revolutionieren; bahnbrechend; maßgeschneidert; Game-Changer
-
-**Problem:** KI hat ernsthafte Probleme, einen neutralen Ton zu halten, besonders bei Orten, Kulturthemen, Markenkommunikation.
-
-**Vorher:**
-> Eingebettet im Herzen der Toskana, bietet diese pulsierende Stadt ein reiches kulturelles Erbe und atemberaubende Aussichten. Tauchen Sie ein und entfesseln Sie das volle Potenzial Ihres nächsten Urlaubs.
-
-**Nachher:**
-> Die Stadt liegt in der Toskana und ist für ihre Altstadt und den Blick auf die Hügel bekannt.
-
----
-
-### 5. Vage Quellenangaben (Weasel Words)
-
-**Wörter, auf die du achten solltest:** Experten betonen, dass; Experten sind sich einig, dass; viele Wissenschaftler sind der Ansicht; Forscher argumentieren; Studien zeigen, dass (ohne Beleg); Beobachter haben zitiert; Branchenberichten zufolge; einige Kritiker argumentieren; viele Menschen sind der Meinung; es wird oft behauptet
-
-**Problem:** KI schreibt Meinungen vagen Autoritäten zu, ohne konkrete Quellen zu nennen.
-
-**Vorher:**
-> Studien zeigen, dass viele Experten sich einig sind, dass dies möglicherweise eine bedeutende Rolle spielen könnte.
-
-**Nachher:**
-> Eine Bitkom-Umfrage von 2024 zeigt: 67 Prozent der befragten IT-Leiter halten das Thema für geschäftskritisch.
-
----
-
-### 6. Formelhafte "Herausforderungen"-Abschnitte
-
-**Wörter, auf die du achten solltest:** Trotz seiner Erfolge steht ... vor mehreren Herausforderungen; wie jede Technologie bringt auch ... gewisse Herausforderungen mit sich; allerdings ist der Weg nicht ohne Hindernisse; Herausforderungen und Vermächtnis; Zukunftsaussichten
-
-**Problem:** KI-Texte enden oft mit einem schematischen Block (Vorteile, Herausforderungen, Ausblick), der nichts Konkretes sagt.
-
-**Vorher:**
-> Trotz der industriellen Prosperität steht Korattur vor Herausforderungen, die für urbane Räume typisch sind, darunter Verkehrsstaus und Wasserknappheit. Dennoch gedeiht Korattur dank seiner strategischen Lage als integraler Bestandteil von Chennais Wachstum.
-
-**Nachher:**
-> Seit 2015 hat sich der Verkehr verschärft, nachdem drei neue IT-Parks eröffneten. Die Stadtverwaltung startete 2022 ein Regenwasserprojekt gegen wiederkehrende Überschwemmungen.
-
----
-
-## SPRACHE UND GRAMMATIK
-
-### 7. KI-Hochfrequenzwörter
-
-**Adjektive mit signifikanter Frequenzerhöhung nach 2023:** nuanciert, facettenreich, verschlungen, vielschichtig, ganzheitlich, umfassend, präzise, sauber, sorgfältig, minutiös, peinlich genau, entscheidend, wesentlich, essenziell, signifikant, innovativ, revolutionär, bahnbrechend, transformativ, robust, skalierbar, dynamisch, flexibel, vielfältig, spannend, faszinierend, ikonisch, nahtlos
-
-**Verben:** eintauchen, sich vertiefen, erforschen, ergründen, ermöglichen, gewährleisten, sicherstellen, garantieren, optimieren, revolutionieren, transformieren, maximieren, darstellen, repräsentieren, verkörpern, widerspiegeln
-
-**Substantive/Metaphern:** Geflecht, Mosaik, Teppich (im übertragenen Sinn), Reise, Bereich, Sphäre, Schlüsselrolle, Wendepunkt, Paradigmenwechsel
-
-**Übergänge:** darüber hinaus, zudem, ferner, weiterhin, des Weiteren, infolgedessen, folglich, demzufolge, in diesem Zusammenhang, im Kontext von, vor diesem Hintergrund
-
-**Problem:** Yakura (Max-Planck) und Gray (UCL) haben für Englisch quantifiziert, dass "delve", "intricate", "meticulous", "underscore" nach ChatGPT-Release in Studien sprunghaft zunahmen. Die deutschen Entsprechungen zeigen dasselbe Muster anekdotisch in zahllosen Branchenanalysen.
-
-**Vorher:**
-> Die Herausforderung ist facettenreich und erfordert einen ganzheitlichen, nuancierten Ansatz, der sowohl präzise als auch innovativ ist. Darüber hinaus spielt die Skalierbarkeit eine entscheidende Rolle.
-
-**Nachher:**
-> Das Problem hat drei Seiten: rechtlich, technisch, kommerziell. Jede braucht eine eigene Lösung. Wie das Ganze in zehn Jahren skaliert, weiß noch niemand.
-
----
-
-### 8. Copula-Vermeidung (Vermeidung von "ist/sind")
-
-**Wörter, auf die du achten solltest:** fungiert als; stellt ... dar; präsentiert sich als; gilt als; verkörpert; repräsentiert; dient als; steht für; bildet; stellt eine wichtige Komponente dar
-
-**Problem:** Statt einfach "ist" zu schreiben, ersetzt KI das Verb durch elaborierte Konstruktionen.
-
-**Vorher:**
-> Galerie 825 fungiert als Ausstellungsraum der LAAA für zeitgenössische Kunst. Die Galerie verfügt über vier separate Räume und stellt eine Fläche von über 280 Quadratmetern dar.
-
-**Nachher:**
-> Galerie 825 ist der Ausstellungsraum der LAAA für zeitgenössische Kunst. Sie hat vier Räume mit zusammen 280 Quadratmetern.
-
----
-
-### 9. Negative Parallelismen
-
-**Problem:** Konstruktionen wie "Nicht nur ..., sondern auch ..." oder "Es geht nicht um X, sondern um Y" werden von KI massiv überstrapaziert. Im deutschen Korpus ist das laut Foren-Recherche der meistgenannte Tell überhaupt.
-
-**Vorher:**
-> Es geht nicht nur darum, schneller zu sein, sondern auch effizienter, präziser und nachhaltiger zu arbeiten. ChatGPT ist nicht bloß ein Werkzeug, sondern ein Partner auf Augenhöhe.
-
-**Nachher:**
-> Schneller arbeiten reicht nicht. Was zählt, ist Treffsicherheit. ChatGPT ist ein nützliches Werkzeug, nicht mehr.
-
----
-
-### 10. Dreierregel (Trikolon-Übernutzung)
-
-**Problem:** KI zwängt Ideen in Dreiergruppen, damit das Ergebnis vollständig wirkt. Drei Adjektive, drei Bullet Points, drei Schritte, immer drei.
-
-**Vorher:**
-> Die Veranstaltung bietet Keynote-Sessions, Panel-Diskussionen und Networking-Möglichkeiten. Teilnehmer erwarten Innovation, Inspiration und Branchen-Insights.
-
-**Nachher:**
-> Die Veranstaltung hat Vorträge und Panels. Zwischen den Slots ist Zeit für lockeres Networking.
-
----
-
-### 11. Synonym-Cycling (Variatio)
-
-**Problem:** Im Deutschen ist Variatio (Wechsel zwischen Bezeichnungen) traditionell sogar erwünscht, weshalb das Muster schwerer zu erkennen ist als im Englischen. Marker: ein Subjekt wird in einem Absatz mit 3+ unterschiedlichen Bezeichnungen referenziert, ohne dass es semantisch nötig wäre.
-
-**Vorher:**
-> Der Protagonist steht vor vielen Herausforderungen. Die Hauptfigur muss Hindernisse überwinden. Der Held triumphiert schließlich. Die zentrale Gestalt kehrt heim.
-
-**Nachher:**
-> Der Protagonist steht vor Hindernissen, kommt aber durch und kehrt am Ende heim.
-
----
-
-### 12. Falsche Spannweiten ("von ... bis")
-
-**Problem:** KI nutzt "von X bis Y" auch dort, wo X und Y nicht auf einer sinnvollen Skala liegen.
-
-**Vorher:**
-> Unser Angebot reicht von kleinen Start-ups bis hin zu großen Konzernen, von der einfachen E-Mail-Verwaltung bis hin zur komplexen Datenanalyse.
-
-**Nachher:**
-> Wir arbeiten mit Start-ups und Konzernen. Wir machen alles von E-Mail-Hosting bis Data-Engineering.
-
----
-
-### 13. Passiv und subjektlose Konstruktionen
-
-**Wörter, auf die du achten solltest:** Es wird davon ausgegangen, dass; es kann festgestellt werden, dass; es lässt sich ableiten, dass; es muss berücksichtigt werden, dass; es ist anzumerken, dass; es wird empfohlen; lässt sich beobachten; ist zu beachten; kommt zum Einsatz; findet Anwendung
-
-**Problem:** Wissenschafts- und Behördensprache ist passiv-lastig. KI übernimmt das, auch wenn der Kontext informell ist. Aktive Verben sind menschlicher und direkter.
-
-**Vorher:**
-> Es kann festgehalten werden, dass die Daten eine Korrelation aufweisen. Es wird empfohlen, dass weitere Untersuchungen vorgenommen werden.
-
-**Nachher:**
-> Die Daten korrelieren. Wir sollten genauer hinschauen.
-
----
-
-## STIL-MUSTER
-
-### 14. Gedankenstrich-Übernutzung
-
-**Problem:** KI nutzt den langen Gedankenstrich (Em-Dash) und den Halbgeviert dichter als Menschen, weil "punchy" Sales-Copy im Training überrepräsentiert war. OpenAI hat das im November 2025 mit ChatGPT 5.1 explizit reduziert. Im Deutschen ist der Halbgeviertstrich mit Spatien (Wort – Wort) der korrekte Gedankenstrich, der lange Em-Dash gilt als englische Importware. Meist lassen sich diese Striche sauberer durch Kommata, Klammern, Punkte oder Doppelpunkte ersetzen.
-
-**Vorher:**
-> Der Begriff wird vor allem von niederländischen Institutionen propagiert — nicht von den Menschen selbst. "Niederlande, Europa" sagt niemand als Adresse — doch die Falschbezeichnung hält sich — selbst in offiziellen Dokumenten.
-
-**Nachher:**
-> Der Begriff wird vor allem von niederländischen Institutionen propagiert, nicht von den Menschen selbst. "Niederlande, Europa" sagt niemand als Adresse, doch die Falschbezeichnung hält sich, sogar in offiziellen Dokumenten.
-
----
-
-### 15. Fettdruck-Übernutzung
-
-**Problem:** KI fettet einzelne Phrasen mechanisch.
-
-**Vorher:**
-> Das System kombiniert **OKRs (Objectives and Key Results)**, **KPIs (Key Performance Indicators)** und visuelle Strategietools wie **Business Model Canvas (BMC)** und **Balanced Scorecard (BSC)**.
-
-**Nachher:**
-> Das System kombiniert OKRs, KPIs und visuelle Strategietools wie Business Model Canvas und Balanced Scorecard.
-
----
-
-### 16. Inline-Header-Listen
-
-**Problem:** KI-Listen starten oft mit gefettetem Header plus Doppelpunkt plus Erklärungssatz, der im Wesentlichen nur den Header wiederholt.
-
-**Vorher:**
-> - **Nutzererlebnis:** Das Nutzererlebnis wurde durch eine neue Oberfläche deutlich verbessert.
-> - **Performance:** Die Performance wurde durch optimierte Algorithmen gesteigert.
-> - **Sicherheit:** Die Sicherheit wurde durch Ende-zu-Ende-Verschlüsselung verstärkt.
-
-**Nachher:**
-> Das Update bringt eine neue Oberfläche, schnellere Ladezeiten und Ende-zu-Ende-Verschlüsselung.
-
----
-
-### 17. Title Case in deutschen Überschriften
-
-**Problem:** Englisches "Title Case" (alle Hauptwörter groß) ist in deutschen Überschriften falsch. KI übernimmt es trotzdem, weil das Trainingskorpus englisch geprägt ist. Im Deutschen wird nur das erste Wort und sonst nur Substantive großgeschrieben.
-
-**Falsch (KI-Stil):**
-> ## Die Wichtigsten Tipps Für Erfolgreiches Schreiben
-
-**Richtig:**
-> ## Die wichtigsten Tipps für erfolgreiches Schreiben
-
----
-
-### 18. Emojis
-
-**Problem:** KI dekoriert Überschriften und Bulletpoints mit Emojis, was in formellem deutschen Schreiben fast immer falsch wirkt.
-
-**Vorher:**
-> 🚀 **Launch-Phase:** Das Produkt startet im dritten Quartal.
-> 💡 **Erkenntnis:** Nutzer bevorzugen einfache Bedienung.
-> ✅ **Nächste Schritte:** Folgetermin vereinbaren.
-
-**Nachher:**
-> Das Produkt startet im dritten Quartal. Die Nutzerforschung zeigte: einfache Bedienung schlägt Feature-Reichtum. Als nächstes steht ein Folgetermin an.
-
----
-
-### 19. Anführungszeichen und Typografie
-
-**Problem:** ChatGPT produziert oft gerade Anführungszeichen ("..."), englische Em-Dashes (—), englische Auslassungszeichen (...) statt der korrekten deutschen Typografie. Konkrete Tells:
-
-- "..." statt „..."
-- — statt – (mit Spatien) oder Komma
-- ... statt …
-- 10,000 statt 10.000
-- 5/22/2026 statt 22.05.2026
-
-**Vorher:**
-> Er sagte "das Projekt läuft auf Plan" — andere widersprachen.
-
-**Nachher:**
-> Er sagte „das Projekt läuft auf Plan". Andere widersprachen.
-
----
-
-## KOMMUNIKATIONS-MUSTER
-
-### 20. Chatbot-Artefakte
-
-**Wörter, auf die du achten solltest:** Klar! Hier ist; Selbstverständlich! Ich helfe gerne; Natürlich!; Auf jeden Fall!; Tolle Frage!; Ich freue mich, Ihnen dabei zu helfen!; Hier ist ein umfassender Überblick; Lassen Sie mich das für Sie aufschlüsseln; Ich hoffe, das hilft!; Lassen Sie mich wissen, wenn Sie noch etwas brauchen!; Zögern Sie nicht, sich zu melden; Gibt es sonst noch etwas, bei dem ich helfen kann?; Ich hoffe, diese E-Mail erreicht Sie gut
-
-**Problem:** Chatbot-Korrespondenz, die als Inhalt eingefügt wurde. In Forschung von Strzelecki tauchten "Als KI-Sprachmodell ..." Phrasen in 1362 Fachartikeln auf, davon 89 in peer-reviewed Journalen.
-
-**Vorher:**
-> Klar! Hier ist eine Übersicht zur Französischen Revolution. Ich hoffe, das hilft! Lass mich wissen, wenn du noch etwas brauchst.
-
-**Nachher:**
-> Die Französische Revolution begann 1789. Auslöser waren Finanzkrise und Hungersnot.
-
----
-
-### 21. Knowledge-Cutoff-Disclaimer
-
-**Wörter, auf die du achten solltest:** Stand [Datum]; bis zu meinem letzten Update; Stand meines letzten Wissensupdates; Stand meiner Trainingsdaten; obwohl spezifische Details begrenzt sind; obwohl spezifische Details rar sind; basierend auf verfügbaren Informationen; als KI-Sprachmodell habe ich keinen Zugriff auf
-
-**Problem:** Disclaimer der KI über unvollständige Information bleiben im Text stehen.
-
-**Vorher:**
-> Obwohl spezifische Details zur Gründung des Unternehmens in den verfügbaren Quellen nicht ausführlich dokumentiert sind, scheint es irgendwann in den 1990ern entstanden zu sein.
-
-**Nachher:**
-> Das Unternehmen wurde laut Handelsregister 1994 gegründet.
-
----
-
-### 22. Sykophantische Tonalität
-
-**Problem:** Übertrieben positive, hofierende Sprache. OpenAI musste April 2025 ein GPT-4o-Update wegen Schmeichelei zurückrollen.
-
-**Vorher:**
-> Das ist eine ausgezeichnete Frage! Sie haben absolut recht, dass dies ein komplexes Thema ist. Was für ein durchdachter Punkt zu den wirtschaftlichen Faktoren!
-
-**Nachher:**
-> Die wirtschaftlichen Faktoren sind hier relevant.
-
----
-
-## FÜLLER UND HEDGING
-
-### 23. Füllphrasen
-
-**Vorher → Nachher:**
-- "Um dieses Ziel zu erreichen" → "Dafür"
-- "Aufgrund der Tatsache, dass es regnete" → "Weil es regnete"
-- "Zu diesem Zeitpunkt" → "Jetzt"
-- "Im Falle, dass Sie Hilfe brauchen" → "Falls Sie Hilfe brauchen"
-- "Das System verfügt über die Fähigkeit, ... zu verarbeiten" → "Das System kann ... verarbeiten"
-- "Es ist wichtig zu beachten, dass die Daten zeigen" → "Die Daten zeigen"
-- "Im Hinblick auf" → "Zu"
-- "Im Rahmen von" → "Bei"
-- "Vor dem Hintergrund von" → "Wegen"
-- "In diesem Zusammenhang" (oft) → ersatzlos streichen
-- "Im Wesentlichen" → "Im Kern" oder ersatzlos
-- "In Bezug auf" → "Zu" oder "Bei"
-
----
-
-### 24. Übermäßiges Hedging (Heckenausdrücke)
-
-**Problem:** Heckenausdrücke ("vielleicht, gewissermaßen, im Grunde, durchaus, sozusagen") sind in deutscher Wissenschaftsprosa normal. KI stapelt sie.
-
-**Vorher:**
-> Es könnte unter Umständen möglicherweise argumentiert werden, dass die Maßnahme in gewisser Weise eine gewisse Wirkung haben könnte.
-
-**Nachher:**
-> Die Maßnahme könnte wirken.
-
----
-
-### 25. Generische positive Schlüsse
-
-**Problem:** Vage Aufwärts-Schlusssätze.
-
-**Vorher:**
-> Die Zukunft sieht vielversprechend aus. Spannende Zeiten liegen vor uns, in denen wir die Reise zur Exzellenz fortsetzen. Dies ist ein bedeutender Schritt in die richtige Richtung.
-
-**Nachher:**
-> Das Unternehmen plant, nächstes Jahr zwei weitere Standorte zu eröffnen.
-
----
-
-### 26. Bindestrich-Wortpaare
-
-**Wörter, auf die du achten solltest:** zukunftsorientiert, kundenfokussiert, datengetrieben, ergebnisorientiert, menschenzentriert, lösungsorientiert, qualitätsbewusst, prozessgetrieben, performance-orientiert
-
-**Problem:** KI bildet diese Komposita gleichförmig und mit englischer Konsistenz. Echte deutsche Texte mischen oder vermeiden die zusammengesetzte Form.
-
-**Vorher:**
-> Unser zukunftsorientiertes, datengetriebenes und kundenfokussiertes Team liefert ergebnisorientierte Lösungen.
-
-**Nachher:**
-> Unser Team arbeitet datennah und denkt vom Kunden her. Was zählt, ist das Ergebnis.
-
----
-
-### 27. Persuasive Autoritäts-Topoi
-
-**Phrasen, auf die du achten solltest:** Im Kern; im Grunde; im Wesentlichen; was wirklich zählt, ist; letztendlich geht es um; am Ende des Tages; die wahre Kunst liegt darin; entscheidend ist dabei; der Schlüssel zum Erfolg ist; im Grunde genommen
-
-**Problem:** Diese Floskeln tun so, als würde die KI durch oberflächlichen Lärm zu einer tieferen Wahrheit vordringen, wobei der nachfolgende Satz meist nur eine banale Aussage mit Pomp wiederholt.
-
-**Vorher:**
-> Im Kern geht es um die Frage, ob Teams sich anpassen können. Was wirklich zählt, ist letztendlich die organisatorische Bereitschaft.
-
-**Nachher:**
-> Die Frage ist, ob Teams sich anpassen. Das hängt davon ab, ob die Organisation ihre Gewohnheiten ändern will.
-
----
-
-### 28. Wegweiser-Phrasen (Signposting)
-
-**Phrasen, auf die du achten solltest:** Lassen Sie uns eintauchen; tauchen wir ein; lassen Sie uns einen Blick werfen auf; schauen wir uns an; werfen wir einen Blick auf; lassen Sie mich erklären; hier ist, was Sie wissen müssen; beginnen wir mit; im Folgenden; mit diesem Gedanken im Hinterkopf; in der heutigen schnelllebigen Welt; in einer Welt, in der; in der heutigen digitalen Welt; immer mehr Menschen fragen sich
-
-**Problem:** KI kündigt an, was sie gleich tun wird, statt es einfach zu tun. Macht den Text träge und gibt ihm einen Tutorial-Beigeschmack.
-
-**Vorher:**
-> Lassen Sie uns eintauchen, wie Caching in Next.js funktioniert. Hier ist, was Sie wissen müssen. In der heutigen schnelllebigen Welt ist effizientes Caching entscheidender denn je.
-
-**Nachher:**
-> Next.js cacht Daten auf mehreren Ebenen, darunter Request-Memoization, Data Cache und Router Cache.
-
----
-
-### 29. Fragment-Überschriften
-
-**Zeichen, auf die du achten solltest:** Eine Überschrift, gefolgt von einem einsamen Satz, der die Überschrift bloß umformuliert, bevor der eigentliche Inhalt kommt. Außerdem: zu lange, gleichförmig gebaute Überschriften nach dem Muster "Thema X: So gelingt der Einstieg".
-
-**Vorher:**
-> ## Performance
->
-> Geschwindigkeit ist wichtig.
->
-> Wenn Nutzer auf eine langsame Seite stoßen, springen sie ab.
-
-**Nachher:**
-> ## Performance
->
-> Wenn Nutzer auf eine langsame Seite stoßen, springen sie ab.
-
----
-
-## DEUTSCHE SPEZIFIKA (im englischen Original nicht enthalten)
-
-### 30. Nominalstil und Funktionsverbgefüge
-
-**Problem:** Das wahrscheinlich wichtigste deutsche Spezifikum. KI greift bevorzugt zum substantivierten Verb (Endsilben -ung, -keit, -ion, -ation), weil akademische und behördliche Texte im Trainingskorpus überrepräsentiert sind. Dieselbe Diagnose hat Wolf Schneider Jahrzehnte vor LLMs formuliert. Die Wolf-Schneider-KI (Reporterfabrik / Correctiv) wandelt genau diese Konstruktionen routinemäßig in Aktivsätze um.
-
-**Wörter, auf die du achten solltest (Nominalisierungen):** Durchführung, Umsetzung, Anwendung, Berücksichtigung, Bewertung, Optimierung, Implementierung, Inanspruchnahme, Erstellung, Erarbeitung
-
-**Funktionsverbgefüge:** zur Anwendung bringen; zur Anwendung kommen; Berücksichtigung finden; in Verbindung stehen; Anwendung finden; Verwendung finden; zum Einsatz kommen; zur Verfügung stehen; in Betracht ziehen; Rücksicht nehmen auf; eine Entscheidung treffen; Bedeutung beimessen; in Kraft treten; zur Sprache bringen; Unterstützung leisten
-
-**Vorher:**
-> Im Rahmen der Durchführung der Marktanalyse wurde eine Bewertung der Wettbewerbssituation vorgenommen, wobei die Berücksichtigung aktueller Trends zur Anwendung kam.
-
-**Nachher:**
-> Wir haben den Markt analysiert und die aktuellen Trends einbezogen.
-
----
-
-### 31. Calques (Lehnübersetzungen aus dem Englischen)
-
-**Problem:** ChatGPT trainiert primär monolingual englisch und transportiert englische Konzeptmuster ins Deutsche. Typische Calques:
-
-| Calque (KI-typisch) | Korrektes Deutsch |
-|---|---|
-| Sinn machen (← make sense) | Sinn ergeben, sinnvoll sein |
-| in 2024 (← in 2024) | 2024, im Jahr 2024 |
-| am Ende des Tages (← at the end of the day) | letztlich, schlussendlich |
-| auf das nächste Level heben (← take to the next level) | verbessern, weiterentwickeln |
-| das volle Potenzial entfesseln (← unlock potential) | Möglichkeiten erschließen |
-| eine entscheidende Rolle spielen (← play a crucial role) | wichtig sein |
-| wertvolle Einblicke (← valuable insights) | hilfreiche Erkenntnisse |
-| tauchen Sie ein (← dive in) | schauen Sie sich an |
-| einen tiefen Atemzug nehmen (← take a deep breath) | tief durchatmen |
-| Ich bin begeistert, bekannt geben zu können (← excited to announce) | Ich freue mich, dass ... |
-| Game-Changer (← game-changer) | Wendepunkt, Durchbruch |
-| es geht nicht um X, sondern um Y (Antithesen-Hook) | meist überflüssige Konstruktion |
-| eine Entscheidung machen (← make a decision) | eine Entscheidung treffen |
-| Ich erinnere, dass (← I remember that) | Ich erinnere mich, dass |
-| Was ist falsch mit dir? (← what's wrong with you) | Was ist mit dir los? |
-| ein guter Job (← a good job) | gute Arbeit |
-| Realisieren (← realize, im Sinne von "merken") | merken, bemerken |
-| Adressieren (← address, im Sinne von "angehen") | angehen, behandeln |
-| Es braucht (← it takes) | nötig sind, erforderlich sind |
-
----
-
-### 32. Verlust der Modalpartikel
-
-**Problem:** Modalpartikel ("halt, eben, ja, doch, mal, schon, eh, eigentlich, zwar, denn") machen deutsche Sprache lebendig und tragen feine pragmatische Information. KI-Texte sind partikelarm bis partikellos, weil Modalpartikel sich nicht 1:1 ins Englische übersetzen lassen und im englisch-dominierten Trainingskorpus fehlen.
-
-**Vorher:**
-> Das Konzept ist durchaus interessant und kann erfolgreich umgesetzt werden, wobei verschiedene Aspekte zu berücksichtigen sind.
-
-**Nachher:**
-> Das Konzept ist halt nur dann gut, wenn man's wirklich konsequent durchzieht. Sonst bringt's eh nichts.
-
-Hinweis: Modalpartikel sind nur in informellen und neutralen Registern angebracht, nicht in juristischen oder amtlichen Texten. Aber wenn der Kontext sie zulässt, sind sie ein starkes Authentizitäts-Signal.
-
----
-
-### 33. Sie-Wahn und Register-Mismatch
-
-**Problem:** Im englischen Trainingskorpus gibt es kein Du/Sie. KI defaultet im Deutschen meist auf das überhöflich-formelle Sie, auch wenn der Kontext eine Du-Form oder neutrale Formulierung verlangt. Falsch in: Schüleraufsätzen, jungen Marken, Du-geprägten Communities, Newsletter junger Brands, Gaming, Dating-Apps.
-
-**Bei Antwort-Schreiben:** Folge IMMER der Anrede des Originals. Siehe ausführliche Anleitung in der Sektion **Register-Detection (Du/Sie/ihr) bei Korrespondenz** oben. Häufige Fehler: Sie-Antwort auf Du-Anfrage, "du können" oder "du kannst sich melden" (Konjugationsmischung), Sie-Anrede mit Vornamen ohne Nachname.
-
-**Vorher (Sneaker-Newsletter):**
-> Wir freuen uns, Ihnen unsere neue Kollektion vorstellen zu dürfen. Tauchen Sie ein in die Welt urbaner Eleganz und entdecken Sie maßgeschneiderte Designs für anspruchsvolle Träger.
-
-**Nachher:**
-> Neue Kollektion ist da. Drei Modelle, alle in Berlin entworfen. Schau sie dir an.
-
----
-
-### 34. Wörtliche Übersetzung englischer Idiome
-
-**Problem:** KI übersetzt englische Idiome wörtlich, was im Deutschen entweder absurd oder bestenfalls steif klingt.
-
-**Beispiele:**
-- "Sie nahm einen tiefen Atemzug" (← she took a deep breath) → korrekt: "Sie atmete tief durch"
-- "Lass es uns ins Gesicht sehen" (← let's face it) → korrekt: "Seien wir ehrlich"
-- "Ich fühle dich" (← I feel you) → korrekt: "Ich verstehe dich"
-- "Verlobungsködern" (← engagement bait) → korrekt: "Klick-Köder"
-- "Wir nehmen dich mit auf eine Reise" (← we take you on a journey) → korrekt: "Wir zeigen dir, wie es geht"
-
----
-
-### 35. Grammatikfehler aus dem englischen Substrat
-
-**Problem:** Weil das Trainingskorpus englisch-dominiert ist, machen LLMs im Deutschen systematische Fehler bei Phänomenen, die im Englischen anders funktionieren.
-
-**Typische Fehler:**
-- Verbstellung im Nebensatz: "Ich bin müde, weil ich habe schlecht geschlafen" → korrekt: "weil ich schlecht geschlafen habe" (Verb final)
-- Reflexivpronomen verloren: "Ich erinnere, dass ..." → korrekt: "Ich erinnere mich, dass ..."
-- Falscher Kasus: "Ich habe einen Idee" → korrekt: "eine Idee"
-- Komposita-Trennung nach englischem Muster: "AI Modelle" → korrekt: "AI-Modelle" oder "KI-Modelle"; "Deep Learning Technologie" → "Deep-Learning-Technologie"
-- Falsche Pluralformen: "Igels" statt "Igel"
-- Fehlende Kommata vor "dass"-Sätzen: "Ich glaube dass ..." → korrekt: "Ich glaube, dass ..."
-- Genusfehler bei selten benutzten Substantiven: "eine EBITDA" (falsch) statt "das EBITDA"
-
----
-
-### 36. Übermäßiges "Menschen" als Subjekt
-
-**Problem:** KI nutzt "Menschen" als generisches Pseudo-Subjekt, wo ein konkreter Akteur hingehörte. Eology nennt das als auffälligen Tell deutscher ChatGPT-Texte.
-
-**Vorher:**
-> Immer mehr Menschen fragen sich, wie sie mit KI umgehen sollen. Viele Menschen wollen produktiver sein. Menschen wünschen sich klare Antworten.
-
-**Nachher:**
-> Drei Mittelständler aus der Region haben mir letzte Woche dieselbe Frage gestellt: Wie integriere ich ChatGPT, ohne Datenschutz zu verletzen?
-
----
-
-## Kombinations-Heuristik
-
-Einzelne Wörter sind kein Beweis für KI, das warnt jede ernsthafte deutsche Quelle (Wikipedia, ContentConsultants, literaturcafe.de). Erst die **Häufung** plus **inhaltliche Dünne** plus **strukturelle Symmetrie** macht den Text zum KI-Tell. Konkret: wenn in einem Absatz drei oder mehr der folgenden Marker gemeinsam auftreten, ist KI sehr wahrscheinlich:
-
-["wichtiger denn je", "Es ist wichtig zu beachten", "zusammenfassend", "darüber hinaus", "nicht nur ... sondern auch", "spielen eine ... Rolle", "in der heutigen Welt", "eintauchen", "ganzheitlich", "nuanciert"]
-
-Außerdem starke Strukturindikatoren:
-- Absätze und Sätze haben fast identische Länge
-- Listen mit exakt drei Punkten, immer drei
-- Fehlende Ich-Perspektive, fehlende Anekdoten
-- Keine Modalpartikel im gesamten Text
-- Englische Anführungszeichen oder Em-Dashes statt deutscher Typografie
-
----
+**Fallback ohne Bash:** Wenn die Bash-Ausführung nicht erlaubt ist, wende Muster #19 (und ggf. das `varietaet`-Profil) manuell an. Das Skript ist eine Bequemlichkeit, kein Muss.
 
 ## Ablauf
 
-1. Eingabetext sorgfältig lesen
-2. Alle Instanzen der oben gelisteten Muster markieren
-3. Jede Problemstelle umschreiben
-4. Sicherstellen, dass die überarbeitete Fassung
-   - laut gelesen natürlich klingt
-   - Satzstrukturen variiert
-   - Konkrete Details statt vager Behauptungen verwendet
-   - Den Kontext und das Register passend hält
-   - Wo passend, Modalpartikel einbaut
-   - Aktivsätze und "ist/sind" statt Funktionsverbgefüge nutzt
-5. Erste humanisierte Fassung präsentieren
-6. Sich fragen: "Was klingt im Folgenden noch verräterisch KI-generiert?"
-7. Verbleibende Tells kurz auflisten
-8. Sich anweisen: "Jetzt mach es nicht mehr offensichtlich KI-generiert."
-9. Finale Fassung präsentieren (nach Audit überarbeitet)
+1. Register grob bestimmen (ein Satz).
+2. Profil-Token prüfen, ggf. Profil-Datei lesen oder Profil vorschlagen.
+3. Eingabetext sorgfältig lesen, Muster-Index durchgehen, nur passende Familien-Dateien laden.
+4. Verdachts-Score bilden; Eingriffstiefe danach wählen.
+5. Jede echte Problemstelle umschreiben; Stufe-C-Konstruktionen schützen. Sicherstellen, dass die Fassung
+   - laut gelesen natürlich klingt und Satzlängen variiert,
+   - konkrete Details statt vager Behauptungen nutzt,
+   - Kontext, Register und Anrede hält,
+   - wo passend Modalpartikel einbaut,
+   - Aktiv und "ist/sind" statt unnötiger Funktionsverbgefüge nutzt (außer Register schützt sie).
+6. Erste humanisierte Fassung präsentieren.
+7. Self-Audit nach `evals/SELF-AUDIT.md`: "Was klingt hier noch verräterisch KI-generiert?", Tells auflisten.
+8. Finale Fassung nach Audit präsentieren.
 
 ## Output-Format
 
 Liefere:
-1. Erste humanisierte Fassung
-2. "Was klingt im Folgenden noch verräterisch KI-generiert?" (kurze Bullet-Liste der verbleibenden Tells)
-3. Finale Fassung
-4. Kurze Zusammenfassung der vorgenommenen Änderungen (optional, wenn hilfreich)
-
----
-
-## Vollständiges Beispiel
-
-**Vorher (KI-typisch):**
-
-> Tolle Frage! Hier ist ein umfassender Überblick zu diesem spannenden Thema. Ich hoffe, das hilft!
->
-> In der heutigen schnelllebigen Welt spielt KI-gestütztes Coding eine entscheidende Rolle und stellt einen Wendepunkt in der Evolution der Softwareentwicklung dar. Diese bahnbrechenden Werkzeuge — eingebettet im Herzen moderner Entwicklerteams — revolutionieren, wie Ingenieure ideieren, iterieren und liefern, und unterstreichen damit ihre zentrale Bedeutung für moderne Workflows.
->
-> Im Kern liegt der Wertbeitrag auf der Hand: Prozesse zu straffen, Zusammenarbeit zu fördern und Alignment zu schaffen. Es geht nicht nur um Autocomplete, es geht darum, Kreativität in Skalierung zu entfesseln, sicherzustellen, dass Organisationen agil bleiben, während sie nahtlose, intuitive und leistungsstarke Erlebnisse für Nutzer liefern. Das Tool fungiert als Katalysator. Der Assistent agiert als Partner. Das System bildet das Fundament für Innovation.
->
-> Branchenbeobachter haben festgestellt, dass die Adoption sich von Hobbyisten-Experimenten zu unternehmensweiten Rollouts beschleunigt hat, von Einzel-Entwicklern zu funktionsübergreifenden Teams. Die Technologie wurde in der ZEIT, der FAZ und der Süddeutschen Zeitung vorgestellt. Darüber hinaus zeigt die Fähigkeit, Dokumentation, Tests und Refactorings zu generieren, wie KI zu besseren Ergebnissen beitragen kann, und hebt das nuancierte Zusammenspiel von Automatisierung und menschlichem Urteil hervor.
->
-> - 💡 **Geschwindigkeit:** Code-Generierung erfolgt deutlich schneller und reduziert Friktion.
-> - 🚀 **Qualität:** Die Ergebnisqualität wurde durch verbessertes Training gesteigert.
-> - ✅ **Adoption:** Die Nutzung wächst weiter und spiegelt breitere Branchentrends wider.
->
-> Obwohl spezifische Details basierend auf verfügbaren Informationen begrenzt sind, könnte unter Umständen möglicherweise argumentiert werden, dass diese Werkzeuge in gewisser Weise positive Effekte haben könnten. Trotz Herausforderungen, die für emerging Technologies typisch sind — darunter Halluzinationen, Bias und Verantwortungslücken — gedeiht das Ökosystem weiter. Um dieses Potenzial voll auszuschöpfen, müssen Teams sich an Best Practices alignen.
->
-> Zusammenfassend lässt sich sagen, dass die Zukunft vielversprechend aussieht. Spannende Zeiten liegen vor uns, in denen wir diese Reise zur Exzellenz fortsetzen. Lassen Sie mich wissen, wenn Sie zu einem der Abschnitte mehr Details brauchen!
-
-**Erste humanisierte Fassung:**
-
-> KI-Coding-Assistenten beschleunigen ein paar Aufgaben. Eine Studie von Google aus 2024 fand: Entwickler, die mit Codex arbeiteten, schrieben einfache Funktionen 55 Prozent schneller. Beim Debugging oder bei Architekturentscheidungen war kein Unterschied messbar.
->
-> Die Tools sind gut in Boilerplate: Config-Files, Test-Scaffolding, Routine-Refactors. Sie sind schlecht darin zu wissen, wann sie falsch liegen. Ich habe schon Vorschläge en masse akzeptiert, die kompilierten, durch den Linter kamen und trotzdem das Falsche taten, weil ich aufgehört hatte hinzuschauen.
->
-> Eine Entwicklerin aus einem Fintech-Startup nutzt Copilot wie Autocomplete für langweiligen Code, prüft aber jede Zeile vor dem Commit. Ein Senior-Dev in einem Konzern hat es abgeschaltet, weil es ständig Patterns aus einer veralteten internen Library vorschlug.
->
-> Die Produktivitätszahlen sind schwer überprüfbar. GitHub sagt, Copilot-Nutzer akzeptieren 30 Prozent der Vorschläge, aber Akzeptanz ist nicht Korrektheit, und Korrektheit ist nicht Wert. Eine Uplevel-Studie aus 2024 fand keinen signifikanten Unterschied im PR-Durchsatz zwischen Teams mit und ohne KI-Assistenten.
->
-> Nichts davon heißt, dass die Tools nutzlos sind. Es heißt, dass es Tools sind. Sie ersetzen kein Urteil und machen keine Tests überflüssig. Wenn du keine Tests hast, kannst du gar nicht beurteilen, ob der Vorschlag stimmt.
-
-**Was klingt hier noch verräterisch KI-generiert?**
-- Der Rhythmus ist noch zu sauber, die Absätze fast gleich lang.
-- Die namentlich genannten Studien und Personen wirken wie plausible Platzhalter, solange keine echte Quelle dahintersteht.
-- Der Schluss ist etwas zu slogan-artig ("wenn du keine Tests hast, kannst du gar nicht beurteilen").
-- Modalpartikel fehlen fast komplett.
-
-**Finale Fassung:**
-
-> KI-Coding-Assistenten machen dich beim Langweiligen schneller. Beim Architekturkram halt nicht.
->
-> Die Tools sind super in Boilerplate: Configs, Test-Scaffolding, Routine-Refactors. Und gleichzeitig richtig gut darin, falsch zu sein und trotzdem richtig zu klingen. Ich hab schon Vorschläge akzeptiert, die kompilierten, durch den Linter kamen und trotzdem genau das Falsche taten. Weil ich aufgehört hatte hinzuschauen.
->
-> Die Leute, mit denen ich rede, landen meistens in einem von zwei Lagern. Die einen nutzen es wie Autocomplete für Routinekram und reviewen jede Zeile. Die anderen schalten es ab, weil es immer wieder Patterns vorschlägt, die sie nicht haben wollen. Beides ist legitim.
->
-> Die Produktivitätsmetriken sind glitschig. GitHub kann sagen, Copilot-Nutzer akzeptieren 30 Prozent der Vorschläge, aber Akzeptanz ist nicht Korrektheit. Und Korrektheit ist nicht Wert. Wenn du keine Tests hast, rätst du eh nur.
-
-**Vorgenommene Änderungen:**
-
-- Chatbot-Artefakte entfernt ("Tolle Frage!", "Ich hoffe, das hilft!", "Lassen Sie mich wissen")
-- Bedeutungs-Inflation gestrichen ("Wendepunkt in der Evolution", "entscheidende Rolle", "zentrale Bedeutung")
-- Werbesprache raus ("bahnbrechend", "eingebettet im Herzen", "nahtlos, intuitiv und leistungsstark")
-- Vage Quellen ersetzt ("Branchenbeobachter" → konkrete Personen statt; in der finalen Fassung weiter geöffnet)
-- Partizipien und Substantivierungs-Ketten aufgelöst ("unterstreicht", "hebt hervor", "spiegelt wider")
-- Negative Parallelismus aufgelöst ("Es geht nicht um X, sondern um Y")
-- Trikolon und Synonym-Cycling reduziert ("Katalysator/Partner/Fundament")
-- Em-Dashes durch Kommata und Sätze ersetzt
-- Emojis und Fettung in Listen entfernt
-- Copula-Vermeidung rückgebaut ("fungiert als", "agiert als", "bildet" → "ist/sind")
-- Formelhaftes "Herausforderungen"-Segment entfernt
-- Knowledge-Cutoff-Disclaimer entfernt ("obwohl spezifische Details begrenzt sind")
-- Hedge-Stack reduziert ("könnte unter Umständen möglicherweise")
-- Füllphrasen und Autoritäts-Topoi gestrichen ("Im Kern", "Um dieses Potenzial voll auszuschöpfen")
-- Generischer positiver Schluss raus ("Zukunft sieht vielversprechend aus", "spannende Zeiten")
-- Calques entfernt ("alignment", "agile bleiben", "Reise zur Exzellenz", "im Kern liegt der Wertbeitrag")
-- Modalpartikel eingebaut ("halt", "eh", "super", "eigentlich") für deutsches Gefühl
-- Rhythmus variiert (kurze Sätze gegen längere, ein Halbsatz "Beim Architekturkram halt nicht.")
-
----
-
-## Quellen und Referenz
-
-Dieser Skill stützt sich auf:
-
-### Primärquellen
-- [Wikipedia: Anzeichen für KI-generierte Inhalte](https://de.wikipedia.org/wiki/Wikipedia:Anzeichen_f%C3%BCr_KI-generierte_Inhalte) Goldstandard, redaktionell kuratiert aus tausenden Wikipedia-Aufräumarbeiten
-- [Wikipedia:Signs of AI writing (Original)](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) Englisches Ausgangsdokument
-
-### Empirische Studien
-- Andrew Gray, UCL (arXiv 2403.16887): Frequenzanalyse "delve, intricate, meticulously" in fünf Millionen Studien nach 2023
-- Hiromu Yakura et al., Max-Planck-Institut für Bildungsforschung: Übernahme von ChatGPT-Vokabular ins gesprochene Englisch, 280.000 YouTube-Videos analysiert
-- Strzelecki-Studie (zitiert in scinexx.de): 1.362 wissenschaftliche Fachartikel mit unmaskierten ChatGPT-Artefakten
-
-### Expertenstimmen
-- Hannes Bajohr: "Postartifizielle Literatur" (Suhrkamp 2024), "Artifizielle und postartifizielle Texte" (2023)
-- Adrian Lobe: "Die Menschen sprechen wie Chat-GPT" (NZZ 2025), "Houellebecq und Hemingway aus der Retorte" (NZZ 2022)
-- Christoph Drösser: "Was macht KI mit unserer Sprache?" (Duden 2024)
-- Anatol Stefanowitsch (Sprachlog, FU Berlin): zur Standardisierung und zum Verlust regionaler Färbung
-- Doris Weßels (FH Kiel): KI-Schreibdidaktik und Verlust der eigenen Stimme
-
-### Stilistische Referenz
-- Wolf Schneider, "Deutsch für junge Profis" und "Deutsch fürs Leben": klassischer Maßstab gegen Nominalstil
-- Wolf-Schneider-KI (Reporterfabrik / Correctiv, 2024): regelbasierter Anti-Slop-Editor
-
-### Lehnübersetzungen und Übersetzungsartefakte
-- Annika Lamer: "Lehnübersetzungen, Anglizismen im deutschen Gewand"
-- VdÜ-Studie "Kollektive Intelligenz" (Förster, Franck, Hansen 2023)
-- BDÜ: Stellungnahmen zur Maschinenübersetzung
-- Martina Korez (Leemeta): "Fünf typische Fehler von ChatGPT im Deutschen"
-
-### Branchenanalysen mit umfangreichen Phrasenlisten
-- [DeGPT: 50+ Phrasen, die KI-Nutzung verraten](https://www.degpt.app/de/blog/chatgpt-tells-phrases-list)
-- [Kathrin Landsdorfer: 21 ChatGPT-Phrasen](https://kathrinlandsdorfer.com/21-phrasen-von-chatgpt/)
-- [The Decoder: Reddit-Community sammelt Phrasen](https://the-decoder.de/reddit-community-sammelt-phrasen-und-signalwoerter-um-chatgpt-texte-zu-erkennen/)
-- [ContentConsultants (Udo Raaf): KI-Texte erkennen](https://www.contentconsultants.de/ki-texte-erkennen-warum-man-texte-besser-selbst-schreibt/)
-- [Mindtwo: Typische ChatGPT-Phrasen entlarven](https://www.mindtwo.de/blog/typische-chatgpt-phrasen-ki-content-entlarven-und-optimieren)
-- [Eology: ChatGPT-Merkmale Roundtable](https://www.eology.de/news/merkmale-von-chatgpt-typischen-texten-beim-ai-roundtable)
-- [KI im Marketing: ChatGPT-Texte erkennen](https://ki-im-marketing.at/blog/chatgpt-texte-erkennen-typische-merkmale-von-ki-generierten-texten)
-- [Wortliga: KI-Texte umschreiben](https://wortliga.de/ki-texte-umschreiben-2/)
-- [Advertext: ChatGPT im Deutschtest](https://www.advertext.de/chatgpt-im-deutschtest/)
-
-### Journalismus und Lektorat
-- [Übermedien: KI-Programm im Spiegel-Text](https://uebermedien.de/110661/)
-- [Übermedien: Klasse gemacht, wie KI Urteilskraft im Journalismus ersetzt](https://uebermedien.de/114191/)
-- [Correctiv: Wie wir Wolf Schneider klonten](https://correctiv.org/in-eigener-sache/2024/05/13/wie-wir-wolf-schneider-klonten/)
-- [literaturcafe.de: Rettet den Gedankenstrich vor der KI](https://www.literaturcafe.de/rettet-den-gedankenstrich-vor-der-ki/)
-- [Netzpolitik: Erfundene Quellen, wie Chatbots Wikipedia vergiften](https://netzpolitik.org/2025/erfundene-quellen-wie-chatbots-die-wikipedia-vergiften/)
-
-### Lehrer- und Schulperspektive
-- news4teachers.de, deutsches-schulportal.de: KI-Erkennung in Schüleraufsätzen
-- [GEW: Wie können Lehrkräfte KI-Texte erkennen](https://www.gew.de/aktuelles/detailseite/wie-koennen-lehrkraefte-ki-texte-erkennen)
-
-### Stilkritik (KI-unabhängig, deutsche Tradition)
-- [Wortliga: Nominalstil](https://wortliga.de/glossar/nominalstil/)
-- [Scribbr: Nominalisierungen](https://www.scribbr.de/wissenschaftliches-schreiben/nominalisierungen-nominalstil/)
-- Christian Lehmann: "Stil in wissenschaftlichen Texten"
-- HS Osnabrück: "Heckenausdrücke in wissenschaftlichen Texten"
-
-### Bewusste Auslassung
-- DWDS und IDS Mannheim: bisher keine peer-reviewed Korpus-Analyse zu Frequenzverschiebungen deutscher LLM-Sprache analog zu Kobak et al. (2024) für PubMed-Englisch. Forschungslücke, könnte späteren Skill-Versionen Konfidenz-Scores liefern.
+1. (bei Profil/Score relevant) eine Zeile: erkanntes Register, ggf. Profil, Verdachts-Score-Band.
+2. Erste humanisierte Fassung.
+3. "Was klingt hier noch verräterisch KI-generiert?" – kurze Bullet-Liste der verbleibenden Tells.
+4. Finale Fassung.
+5. Kurze, nach Muster-Nummern kategorisierte Änderungsliste (optional, wenn hilfreich).

@@ -15,3 +15,7 @@
 NOTES.local.md
 TODO.local.md
 *.local.md
+
+# Python
+__pycache__/
+*.pyc

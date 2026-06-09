@@ -2,124 +2,130 @@
 
 **Entfernt typische KI-Schreibmuster aus deutschen Texten.** Ein Skill für Claude Code und kompatible Agenten, der ChatGPT-Slop, Werbe-Floskeln, Bürokratendeutsch, englische Lehnübersetzungen und das fehlende Sprachgefühl in KI-generierten deutschen Texten erkennt und gegen menschliche Formulierungen tauscht.
 
-Adaptiert von der deutschen Wikipedia-Liste "Anzeichen für KI-generierte Inhalte" und erweitert um deutsche Spezifika, die im englischen Original fehlen: Nominalstil, Funktionsverbgefüge, Calques, Modalpartikel-Verlust, Du/Sie-Register-Detection und deutsche Typografie.
+Adaptiert von der deutschen Wikipedia-Liste „Anzeichen für KI-generierte Inhalte“ und erweitert um deutsche Spezifika, die im englischen Original fehlen: Nominalstil, Funktionsverbgefüge, Calques, Modalpartikel-Verlust, Du/Sie-Register-Detection und deutsche Typografie.
 
-## Warum dieser Skill existiert
+## Was in Version 2 neu ist
 
-Englische Humanizer und KI-Detector-Tools übersehen die Hälfte dessen, was deutsche KI-Texte verrät. Sie kennen weder den Unterschied zwischen Em-Dash und Halbgeviertstrich, noch warum "Sinn machen" ein Anglizismus ist, noch dass ein Text ohne ein einziges "halt" oder "eben" verdächtig glatt klingt. Dieser Skill schließt die Lücke.
+v1 war ein einzelner 900-Zeilen-Phrasenkatalog. v2 ist ein **modularer Skill mit Schutzlogik gegen Über-Korrektur**:
+
+- **Lean Dispatcher.** `SKILL.md` ist auf ~250 Zeilen geschrumpft (Arbeitsablauf, Schutzregeln, Index). Der vollständige Musterkatalog liegt in `references/patterns/` und wird nur bei Bedarf geladen (progressive disclosure, Anthropic-Skill-Konvention).
+- **A/B/C-Härte-Stufen + Stufe-C-Whitelist.** Jedes Muster ist als A (immer entfernen), B (nur bei Häufung) oder C (legitimes Deutsch, niemals isoliert flaggen) eingestuft. Das schützt Fach-Passiv, Funktionsverbgefüge in Recht/Verwaltung, das klassische Trikolon und einzelne Korrelativ-Konstruktionen vor reflexhaftem „Wegkorrigieren“.
+- **Register-Vorklassifikation + Verdachts-Score.** Der Skill ordnet den Text zuerst ein (amtlich / wissenschaftlich / journalistisch / werblich / informell / belletristisch) und arbeitet dichte-basiert statt wort-basiert.
+- **10 Domänen-Profile** statt einem (siehe unten), inklusive der zwei faktenkritischen Profile `recht` und `medizin` mit einem Frozen-Token-Schutz, der erfundene oder gelöschte Substanz markiert statt sie still zu glätten.
+- **Deterministisches Typografie-Tool** (`scripts/typografie.py`), eine **Eval-Suite** (`evals/`) und ein **Verantwortungs-Dokument** (`references/verantwortung-und-grenzen.md`).
+
+## Architektur
+
+```
+humanizer-de/
+  SKILL.md                       # Lean Dispatcher: Ablauf, A/B/C, Stufe-C-Whitelist, Score, Profil-Dispatch, Index
+  references/
+    patterns/                    # der Musterkatalog, nach Familien getrennt
+      inhaltliche-muster.md       (#1–6)
+      sprache-grammatik.md        (#7–13)
+      stil-typografie.md          (#14–19)
+      kommunikation-floskeln.md   (#20–29)
+      deutsche-spezifika.md       (#30–36)
+      emerging-2025-2026.md       (frische Tells: Punkt-Antithese, Doppelpunkt-Pointe, geschwächte Tells …)
+    profiles/
+      _TEMPLATE.md                # verbindliche 13-Sektionen-Vorlage für neue Profile
+      _shared-safety.md           # Frozen-Token-/Flag-not-fix-Vertrag (recht + medizin)
+      academic.md  bewerbung.md  marketing.md  varietaet.md
+      medizin.md  recht.md  leichte-einfache-sprache.md
+      journalismus.md  technische-doku.md  social-linkedin.md
+    register-detection.md         # vollständige Du/Sie/ihr-Tabellen
+    quantitativ.md                # Stilmetrik: Formeln (solide) vs. Schwellen (DE-unvalidiert), ehrliche Korpus-Lage
+    komposition.md                # wie andere Skills humanizer-de als Unter-Schritt aufrufen
+    verantwortung-und-grenzen.md  # Zweck/Nicht-Zweck, Detektor-Realität, Grenzen, Rechtsrahmen
+    sources.md                    # Quellen und Methodik
+    vollbeispiel.md               # vollständiges Vorher/Nachher
+  scripts/typografie.py           # deterministischer dt. Typografie-Normalizer (--ch für Schweiz)
+  evals/                          # RUBRIK.md (6 Dimensionen), SELF-AUDIT.md, cases.jsonl, README.md
+```
 
 ## Was er erkennt
 
-36 Pattern-Kategorien in vier Gruppen:
+**36 universelle Pattern-Kategorien** in fünf Familien plus eine frische 2025/2026-Familie:
 
-**Inhaltliche Muster:** Bedeutungs-Inflation, Notabilitäts-Übertreibung, Werbesprache, vage Quellenangaben, formelhafte "Herausforderungen"-Abschnitte.
+- **Inhaltliche Muster:** Bedeutungs-Inflation, Notabilitäts-Übertreibung, Werbesprache, vage Quellenangaben, formelhafte „Herausforderungen“-Abschnitte.
+- **Sprache und Grammatik:** KI-Hochfrequenzwörter, Copula-Vermeidung, negative Parallelismen, Trikolon, Synonym-Cycling, falsche Spannweiten, Passiv.
+- **Stil und Typografie:** Em-Dash-Übernutzung, Fettdruck-Inflation, Inline-Header-Listen, Title Case, Emojis, falsche Typografie (gerade Anführungszeichen statt „…“).
+- **Kommunikation und Hedging:** Chatbot-Artefakte, Knowledge-Cutoff-Disclaimer, Sykophantie, Füllphrasen, übermäßiges Hedging, generische Schlüsse, Autoritäts-Topoi, Wegweiser-Phrasen.
+- **Deutsche Spezifika:** Nominalstil und Funktionsverbgefüge, Calques („Sinn machen“, „in 2024“), Modalpartikel-Verlust, Sie-Wahn und Register-Mismatch, wörtliche Idiom-Übersetzungen, Grammatikfehler aus dem englischen Substrat, übermäßiges „Menschen“ als Subjekt.
+- **Frisch (2025/2026):** punktgetrennte Antithese („Es geht nicht um X. Es geht um Y.“), Doppelpunkt-Pointe, Bold-Keyword-Listen, gespielte Lässigkeit, Markdown-Bluten. Plus eine Kalibrierung „geschwächter“ Tells (Em-Dash ist seit OpenAIs Opt-in-Fix vom November 2025 ein schwächerer Tell).
 
-**Sprache und Grammatik:** KI-Hochfrequenzwörter, Copula-Vermeidung, negative Parallelismen ("nicht nur X, sondern auch Y"), Dreierregel, Synonym-Cycling, falsche Spannweiten, übermäßiges Passiv.
+Jedes Muster trägt eine **A/B/C-Einstufung** und, wo nötig, einen **Stufe-C-Schutz** mit der Bedingung „kippt nach B, wenn …“.
 
-**Stil:** Gedankenstrich-Übernutzung, Fettdruck-Inflation, Inline-Header-Listen, Title Case in deutschen Überschriften, Emojis, falsche Typografie (gerade Anführungszeichen statt „...").
+## Profile
 
-**Kommunikation und Hedging:** Chatbot-Artefakte, Knowledge-Cutoff-Disclaimer, sykophantische Tonalität, Füllphrasen, übermäßiges Hedging, generische positive Schlüsse, persuasive Autoritäts-Topoi, Wegweiser-Phrasen.
+Aufruf: `/humanizer-de [profil] [Text]`.
 
-**Deutsche Spezifika:** Nominalstil und Funktionsverbgefüge ("zur Anwendung bringen"), Calques aus dem Englischen ("Sinn machen", "in 2024"), Verlust der Modalpartikel ("halt, eben, ja, doch, mal"), Sie-Wahn und Register-Mismatch, wörtliche Idiom-Übersetzungen, Grammatikfehler aus englischem Substrat (Nebensatz-Verbstellung, Reflexivpronomen), übermäßiges "Menschen" als generisches Subjekt.
+| Profil | Wofür | Besonderheit |
+|---|---|---|
+| `academic` | Hausarbeiten, Thesen, Paper | disziplin-/genre-sensitiv, 20 akad. Tells, Halluzinations-Check |
+| `bewerbung` | Anschreiben, Motivationsschreiben, LinkedIn-„Über mich“ | killt Recruiter-Floskeln, Anti-Fabrikations-Guard |
+| `marketing` | Copy, Landingpage, E-Commerce, Newsletter, Cold-Email | invertiert Trikolon/Du/CTA als legitime Craft, UWG/DSGVO-Hinweis |
+| `varietaet` | Österreichisches / Schweizer Deutsch (`at`/`ch`) | opt-in-gated, CH-Typografie (ß→ss, » «, 10'000) |
+| `medizin` | Arztbrief, Befund, Patienteninfo | Frozen-Token-Schutz, Lösch-Erkennung, „übersetzen nicht deuten“ |
+| `recht` | Mandantenkommunikation, Schriftsatz, AGB | Frozen-Token-Schutz, keine Rechtsberatung (RDG) |
+| `leichte-einfache-sprache` | Leichte/Einfache Sprache, Amtston (`leicht`/`einfach`/`amt`) | Architektur-Inversion: Seele aus, kurze Sätze sind das Ziel |
+| `journalismus` | Nachricht, Reportage, Kommentar, Glosse | genre-abhängige A/B/C-Inversion, Presserat-Sorgfalt |
+| `technische-doku` | Bedienungsanleitung, Sicherheitshinweis, UI-Hilfe | invertiert Synonym-Cycling: Konsistenz ist Pflicht (tekom) |
+| `social-linkedin` | LinkedIn, Instagram, X, TikTok-Caption | Kombinations-Gate, markiert Faux-Authentizität als Tell |
+
+**Eigenes Profil bauen:** `references/profiles/_TEMPLATE.md` gibt die 13-Sektionen-Struktur vor. Ein Profil erbt die universelle A/B/C-Logik, deklariert nötigenfalls einen Profil-Override (Seele aus/umdefiniert) und/oder importiert `_shared-safety.md`, und liefert mindestens zwei Fälle in `evals/cases.jsonl` mit.
 
 ## Installation
-
-### Option A: Direkt ins Skills-Verzeichnis
 
 ```bash
 cd ~/.claude/skills
 git clone https://github.com/dariushk/humanizer-de.git
 ```
 
-Nach dem Klonen ist der Skill als `humanizer-de` aufrufbar.
-
-### Option B: Symlink aus einem zentralen Repo
-
-Wenn du den Skill in einem eigenen Skills-Monorepo pflegen willst:
-
-```bash
-git clone https://github.com/dariushk/humanizer-de.git ~/dev/humanizer-de
-ln -s ~/dev/humanizer-de ~/.claude/skills/humanizer-de
-```
-
-### Aktualisierung
-
-```bash
-cd ~/.claude/skills/humanizer-de
-git pull
-```
+Aktualisierung: `cd ~/.claude/skills/humanizer-de && git pull`.
 
 ## Benutzung
 
-Aufruf aus Claude Code:
-
 ```
 /humanizer-de [Text zum Humanisieren]
+/humanizer-de academic [wissenschaftlicher Text]
+/humanizer-de varietaet ch [Text fürs Schweizer Publikum]
+/humanizer-de leichte-einfache-sprache leicht [zu vereinfachender Text]
 ```
 
-Oder als Anweisung im Chat:
+Oder als Anweisung im Chat: „Humanisier diesen Text: …“.
+
+**Mit Stilprobe:** Liefere eine Schreibprobe mit, dann matched der Skill Satzrhythmus, Modalpartikel-Gebrauch und Anrede. **Bei Antworten** (E-Mail-Reply): liefere den Original-Text der Gegenseite mit, der Skill scannt die Anrede und matched Du/Sie/ihr.
+
+## Deterministisches Typografie-Tool
 
 ```
-Humanisier diesen Text:
-[Text]
+python3 scripts/typografie.py [--ch] datei.txt
 ```
 
-### Mit Stilprobe
+Normalisiert gerade Anführungszeichen → „ “, Em-Dash → – (oder Komma), `...` → …, `10,000` → `10.000`, US-Datumsformate und Apostroph; mit `--ch` die Schweizer Varietät (ß→ss, » «, 10'000). Schützt Code-Blöcke, URLs und englische Zitate, ändert nur Typografie, nie den Inhalt. `--selftest` prüft 39 Fälle inklusive Idempotenz. Wo keine Skript-Ausführung erlaubt ist, wendet der Skill Muster #19 manuell an.
 
-Wenn du eine eigene Schreibprobe lieferst, matched der Skill deinen persönlichen Stil (Satzrhythmus, Modalpartikel-Gebrauch, Anrede, Wortebene):
+## Qualitätssicherung
 
-```
-Humanisier das. Hier eine Probe meines Schreibens: [Probe]
-```
+`evals/` macht Qualität messbar und schützt gegen die zwei Fehlermodi (Tells übersehen vs. legitimes Deutsch zerstören):
 
-### Bei Antwort-Schreiben (Du/Sie-Matching)
+- **`RUBRIK.md`** – 6 Dimensionen (Tells / Bedeutung / Register / Über-Korrektur / Seele / Typografie), je 0–2. Bedeutung und Register sind K.-o.-Kriterien; bei Safety-Profilen zusätzlich Frozen-Token-Mutation und -Löschung.
+- **`SELF-AUDIT.md`** – die fillbare Checkliste, die der Skill am Ende selbst durchgeht.
+- **`cases.jsonl`** – 33 replaybare Testfälle, genre-gebucketet, darunter mehrere **Über-Korrektur-Fallen** (bereits menschlicher/legitimer Text, den der Skill nicht „reparieren“ darf).
 
-Liefere den Original-Text der Gegenseite mit. Der Skill scannt automatisch die Anrede und matched Du/Sie/ihr im Rewrite:
+## Verantwortung und Grenzen
 
-```
-Schreib diese Antwort menschlicher.
-Original der Gegenseite: [E-Mail des Kunden]
-Mein Entwurf: [dein Entwurf]
-```
-
-## Beispiel
-
-**Vorher (KI-typisch):**
-
-> In der heutigen schnelllebigen Welt spielt unsere bahnbrechende Lösung eine entscheidende Rolle und stellt einen Wendepunkt dar. Es ist wichtig zu beachten, dass diese Werkzeuge nicht nur effizient, sondern auch nahtlos und ganzheitlich sind. Zusammenfassend lässt sich sagen: die Zukunft sieht vielversprechend aus.
-
-**Nachher (humanisiert):**
-
-> Unser Tool reduziert die Buchhaltungszeit um 40 Prozent. Drei Kanzleien nutzen es seit Januar. Was 2026 dazukommt, weiß noch niemand genau.
-
-## Output-Format
-
-Der Skill liefert:
-
-1. Eine erste humanisierte Fassung
-2. Ein Selbst-Audit ("Was klingt hier noch verräterisch KI-generiert?")
-3. Eine finale Fassung nach dem Audit
-4. Eine Liste der vorgenommenen Änderungen, kategorisiert nach den Pattern-Nummern
+humanizer-de ist ein **Lektorats-Werkzeug für echte menschliche Autorschaft**, kein Mittel zur Detektor-Umgehung, zum Tarnen erfundener oder plagiierter Inhalte oder zum Astroturfing. KI-Detektoren sind unzuverlässig (Liang et al. 2023: 61 Prozent der Nicht-Muttersprachler-Texte fälschlich als KI markiert; Weber-Wulff et al. 2023). Der Skill unterstellt nie, ein Text „sei KI“. Vollständige Haltung, Grenzen, Bias-Hinweis und DACH-Rechtsrahmen: `references/verantwortung-und-grenzen.md`.
 
 ## Wann der Skill NICHT die richtige Wahl ist
 
-- Reine Stil-Korrekturen ohne KI-Verdacht: Nimm dafür einen Standard-Lektor-Workflow.
-- Pitch-Decks und Sales-Collateral: Genre-Konventionen (Dreierreihen, Bullet-Heavy) sind dort gewollt, der Skill würde überschießen.
-- Behörden- oder Juristen-Texte mit Nominalstil-Pflicht.
-- Sehr kurze Snippets (unter zwei Sätzen): kein Kontext für Mustererkennung.
+- Reine Stil-Korrektur ohne KI-Verdacht: Standard-Lektorat genügt.
+- Faktenprüfung: Der Skill markiert Verdachtsstellen (`recht`/`medizin`), prüft aber keine Inhalte – das verantwortet die Fachperson.
+- Zertifizierte Leichte Sprache: Der Skill liefert einen Entwurf, keine geprüfte Fassung (eine Prüfgruppe ist nicht automatisierbar).
 
 ## Quellen und Methodik
 
-Der Skill stützt sich auf:
-
-- **Wikipedia DE**: "Anzeichen für KI-generierte Inhalte" als Goldstandard
-- **Empirische Studien**: Andrew Gray (UCL, arXiv 2403.16887) zur "delve"-Inflation in Studien, Hiromu Yakura et al. (Max-Planck-Institut für Bildungsforschung) zur Vokabular-Übernahme ins gesprochene Englisch, Strzelecki-Studie zu 1.362 Fachartikeln mit unmaskierten ChatGPT-Artefakten
-- **Deutsche Stiltradition**: Wolf Schneider und die Wolf-Schneider-KI (Reporterfabrik, Correctiv 2024)
-- **Linguistik und Sprachkritik**: Hannes Bajohr ("Postartifizielle Literatur", Suhrkamp 2024), Adrian Lobe (NZZ-Essays), Anatol Stefanowitsch (Sprachlog), Christoph Drösser ("Was macht KI mit unserer Sprache?", Duden 2024), Gesellschaft für deutsche Sprache
-- **Übersetzungsperspektive**: VdÜ-Studie "Kollektive Intelligenz" (Förster, Franck, Hansen 2023), BDÜ-Stellungnahmen, Annika Lamers Arbeit zu Lehnübersetzungen
-- **Branchenanalysen**: rund 200 dokumentierte deutsche KI-Floskeln aus Lektoratsblogs, Texterclub-Communities, Übersetzerforen und deutschen Tech-Blogs (kathrinlandsdorfer.com, mindtwo.de, contentconsultants.de, the-decoder.de, wortliga.de, advertext.de, eology.de, ki-im-marketing.at)
-
-Vollständige Quellenliste in [SKILL.md](SKILL.md) unten.
+Wikipedia DE als Goldstandard; empirische Studien (Kobak 2024, Liang 2023, Yakura/Max-Planck, Doru et al. 2025, Weber-Wulff 2023, Schepens et al. 2025); die Wolf-Schneider-Tradition (Reporterfabrik/Correctiv); Linguistik und Sprachkritik (Bajohr, Lobe, Stefanowitsch); rund 200 dokumentierte deutsche KI-Floskeln aus Lektorats- und Übersetzer-Communities. Pro Profil eigene, mit URL/DOI belegte Quellen. Vollständige Liste in `references/sources.md` und in den Profil-Dateien.
 
 ## Lizenz
 
@@ -127,19 +133,11 @@ MIT, siehe [LICENSE](LICENSE).
 
 ## Mitarbeit
 
-Pull Requests willkommen, besonders für:
-
-- Weitere konkrete Vorher/Nachher-Beispiele aus echten deutschen KI-Texten
-- Regionale Sprachvarianten (österreichisches und schweizerisches Deutsch)
-- Branchen-Glossare (Anwalt-Sprache, Medizin, technische Dokumentation), wo Nominalstil legitim ist und nicht als KI-Tell flaggen soll
-- Verbesserte Detection-Heuristiken für Synonym-Cycling und Fragment-Überschriften
-
-Falls du selbst Korpus-Forschung zu deutschen LLM-Frequenzverschiebungen machst (DWDS, DeReKo, IDS Mannheim, analog zu Kobak et al. 2024 für PubMed), würde ich davon gerne lernen.
+Pull Requests willkommen, besonders für: weitere Vorher/Nachher-Beispiele aus echten deutschen KI-Texten; neue Domänen-Profile nach `_TEMPLATE.md` (mit Eval-Fällen); korpuslinguistische Belege für die Schwellenwerte in `quantitativ.md` (die DWDS/DeReKo-Lücke ist real).
 
 ## Autor
 
-Darioush Kottke, München.
-Kontakt über GitHub-Issues bevorzugt.
+Darioush Kottke, München. Kontakt über GitHub-Issues bevorzugt.
 
 ---
 
@@ -147,19 +145,11 @@ Kontakt über GitHub-Issues bevorzugt.
 
 `humanizer-de` removes typical AI writing patterns from German text. Built for Claude Code and compatible agents.
 
-Most English humanizers miss what makes German AI text distinctive: nominal style and function-verb constructions (Funktionsverbgefüge), calques from English ("Sinn machen", "in 2024"), loss of modal particles ("halt, eben, ja, doch, mal"), Du/Sie register mismatch, and the wrong long dash. This skill covers all 36 categories.
+Most English humanizers miss what makes German AI text distinctive: nominal style and function-verb constructions, calques from English, loss of modal particles, Du/Sie register mismatch, and the wrong long dash. Version 2 turns the original single-file phrase catalog into a modular skill: a lean dispatcher (`SKILL.md`), a pattern catalog split into `references/patterns/`, an A/B/C hardness model with a false-positive whitelist (its single biggest quality gain – it stops the skill from destroying legitimate German), 10 domain profiles (including fact-safety profiles for legal and medical text that flag invented or deleted substance instead of silently smoothing it), a deterministic typography normalizer, an evaluation suite, and an explicit responsible-use document.
 
-It is adapted from the German Wikipedia list of AI text indicators, grounded in the Wolf Schneider tradition of German plain-style writing, and informed by linguistic work from Bajohr, Lobe, Stefanowitsch and corpus studies by Gray (UCL) and Yakura (Max Planck Institute for Human Development).
+It is grounded in the German Wikipedia list of AI text indicators, the Wolf Schneider plain-style tradition, and empirical corpus studies (Kobak, Liang, Doru, Weber-Wulff, Schepens). It is an editing aid for genuine human authorship, not a tool to evade AI detectors.
 
-**Install:**
-```bash
-cd ~/.claude/skills
-git clone https://github.com/dariushk/humanizer-de.git
-```
-
-**Use:**
-```
-/humanizer-de [German text to humanize]
-```
+**Install:** `git clone https://github.com/dariushk/humanizer-de.git` into `~/.claude/skills`.
+**Use:** `/humanizer-de [profil] [German text]`.
 
 License: MIT. Pull requests welcome.
