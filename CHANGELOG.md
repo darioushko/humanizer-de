@@ -2,6 +2,26 @@
 
 Alle nennenswerten Änderungen an humanizer-de. Format lose nach Keep-a-Changelog, Versionierung nach SemVer.
 
+## [2.1.0]
+
+Wissens-Refresh (Stand Juni 2026): Nachrecherche über den Januar-2026-Wissensstand hinaus plus Abgleich mit der aktuellen Modell-Generation. Drei Recherche-Stränge (Modell-Landschaft/Tells, Skill-Format-Docs, Watermarking/AI-Act/Detektoren).
+
+### emerging-2025-2026.md
+- **Modell-Signaturen-Tabelle generalüberholt:** GPT-5.2 (Dez 2025, Stakkato-Empathie „Stop. Take a breath.“) / GPT-5.3 („Anti-Cringe“, März 2026) / GPT-5.5 (Default ab Mai 2026); Claude-4.5-Generation mit per System Card belegter Sykophanz-Reduktion plus Praktiker-Stilbefunden; Claude 4.6–4.8/Fable 5 als dokumentierte Lücke; Gemini 3/3.5 (alte „Gemini 2.x“-Beobachtung als nicht mehr bestätigt markiert, SynthID-Hinweis); DeepSeek V3.2; Mistral Large 3. Selbstreferenz aktualisiert (Skill läuft auf Fable 5).
+- **Neues Kombinations-Tell B6:** Em-Dash + Adjektiv-Trikolon (ContentConsultants 05/2026, „fast 100 %“).
+- **Era-Tagging für Gruppe F (Warm-Therapeutik):** stark in Texten Winter 2025/26 (GPT-5.2), schwächer ab März 2026 (GPT-5.3-Fix); bei Claude 4.5+ ohnehin schwaches Signal.
+- **LinkedIn-Enforcement präzisiert:** Drosselung statt Löschung (Mai 2026), 94 %-Eigenangabe als unverifiziert gekennzeichnet, False-Positive-Rate unbekannt.
+- Kalibrierung bestätigt: Em-Dash-Fix auch Mitte 2026 nicht Default; DWDS/DeReKo-Lücke besteht weiter (Negativbefund datiert).
+
+### verantwortung-und-grenzen.md
+- **Neue Grenze „Umschreiben zerstört Wasserzeichen“:** SynthID-Text (Nature 2024, produktiv in Gemini), OpenAIs Nicht-Rollout, EU-Markierungspflichten – der Skill darf nicht zur Unterlaufung von Kennzeichnung eingesetzt werden.
+- **Detektor-Bild differenziert:** Jabarian & Imas (2025, NBER 34223) – bester kommerzieller Detektor nahezu null Falsch-Positive (Englisch); deutsche Evaluationslücke bleibt; „detektor-sicher“ damit noch unseriöser. Deutsche Hochschul-Stellungnahme (Baresel/Horn/Schorer 2025, DOI) ergänzt.
+- **Rechtsrahmen aktualisiert:** Digital-Omnibus-Übergangsfrist (Art. 50 Abs. 2 bis 02.12.2026), Code of Practice „KI“-Label mit Redaktionsverantwortungs-Ausnahme, KI-MIG/Bundesnetzagentur/KoKIVO, DFG-Begutachtungs-Leitlinie (April 2026), KI-Monitor 2025 (87 % angepasste Eigenständigkeitserklärungen) und bwDigiRecht-KI-Verzeichnis als Best Practice.
+
+### Sonstiges
+- Frontmatter gegen die aktuellen Skill-Docs verifiziert (arguments/$ARGUMENTS-Wiring, Bash-Grant-Syntax, 1.232/1.536 Zeichen Beschreibungs-Cap): keine Änderungen nötig.
+- Neuer Eval-Fall `blog-emerging-antithese-01`: testet die frischen 2025/26-Muster im universellen Skill (ohne Profil). Suite: 34 Fälle.
+
 ## [2.0.0]
 
 Großer Umbau vom Einzeldatei-Phrasenkatalog zum modularen Skill mit Schutzlogik gegen Über-Korrektur. Grundlage: zwei Runden Multi-Agent-Recherche (Korpuslinguistik, Branchenanalysen, Uni-/Standard-Leitlinien) plus eine adversariale Review je Bauwelle.
